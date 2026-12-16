@@ -14,7 +14,9 @@ workflows:
       app_store_connect: Atravessia App Store
     environment:
       node: 22
-      xcode: latest
+      # Xcode 26 (SDK do iOS 26, exigido pela Apple). O Xcode 27 é novo demais
+      # para o Expo SDK 54 / React Native 0.81 e falha ao arquivar.
+      xcode: 26.6
       cocoapods: default
       ios_signing:
         distribution_type: app_store
@@ -40,6 +42,7 @@ workflows:
             --scheme "Atravessia"
     artifacts:
       - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
     publishing:
       app_store_connect:
         auth: integration
