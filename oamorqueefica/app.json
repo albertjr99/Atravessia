@@ -21,7 +21,8 @@
         "NSMicrophoneUsageDescription": "O Atravessia usa o microfone nos atendimentos online por vídeo, só quando você entra na sala.",
         "UIBackgroundModes": [
           "audio"
-        ]
+        ],
+        "ITSAppUsesNonExemptEncryption": false
       }
     },
     "android": {
