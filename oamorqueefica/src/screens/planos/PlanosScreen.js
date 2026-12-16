@@ -20,6 +20,7 @@ import { abrirPagamento, mensagemErroPagamento, aquecerPagamento } from '../../u
 import { db, functions } from '../../services/firebase';
 import UsarCashback from '../cashback/UsarCashback';
 import Recolhivel from '../../components/Recolhivel';
+import { vendasNoApp, AVISO_SEM_VENDA_IOS } from '../../utils/lojaApple';
 
 export default function PlanosScreen({ navigation }) {
   const insets = useSafeAreaInsets();
@@ -57,7 +58,7 @@ export default function PlanosScreen({ navigation }) {
 
   // A primeira chamada a uma Cloud Function parada leva alguns segundos para
   // "acordar". Aquecer ao abrir a tela faz o toque em "Assinar" responder rápido.
-  useEffect(() => { aquecerPagamento('criarSessaoCheckout'); }, []);
+  useEffect(() => { if (vendasNoApp) aquecerPagamento('criarSessaoCheckout'); }, []);
   const [planosList, setPlanosList] = useState(planosPadrao);
 
   useEffect(() => {
@@ -137,13 +138,13 @@ export default function PlanosScreen({ navigation }) {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.titulo}>Planos</Text>
-            <Text style={styles.sub}>Escolha o que faz mais sentido para você agora</Text>
+            <Text style={styles.sub}>{vendasNoApp ? 'Escolha o que faz mais sentido para você agora' : 'Conheça o que cada plano oferece'}</Text>
           </View>
           <Moldura source={ilustracao} tamanho={80} />
         </View>
 
         {/* Mensal ou anual: duas opções bem visíveis */}
-        {planosAtivos.some(p => p.preco > 0) && !acessoTotal && opcoesPeriodo.length > 1 && (
+        {vendasNoApp && planosAtivos.some(p => p.preco > 0) && !acessoTotal && opcoesPeriodo.length > 1 && (
           <View style={styles.periodoBox}>
             <Text style={styles.periodoPergunta}>Como você prefere pagar?</Text>
             <View style={styles.periodoLinha} accessibilityRole="radiogroup">
@@ -190,7 +191,7 @@ export default function PlanosScreen({ navigation }) {
                   ? `Todos os recursos estão liberados até ${expCortesia.toLocaleDateString('pt-BR')}. Depois disso, você volta ao plano ${nomeAtual}.`
                   : usuario.plano === 0
                     ? 'Você está no plano gratuito. Conheça abaixo o que cada plano oferece.'
-                    : 'Sua assinatura está ativa. Você pode trocar ou cancelar quando quiser.'}
+                    : vendasNoApp ? 'Sua assinatura está ativa. Você pode trocar ou cancelar quando quiser.' : 'Sua assinatura está ativa.'}
             </Text>
           </View>
         </View>
@@ -228,13 +229,13 @@ export default function PlanosScreen({ navigation }) {
                     </View>
                     <Text style={styles.planDesc}>{p.descricao}</Text>
                   </View>
-                  <View style={styles.planPrecoBox}>
+                  {vendasNoApp && <View style={styles.planPrecoBox}>
                     <Text style={[styles.planPreco, { color: cor.texto }]}>
                       {p.preco === 0 ? 'Grátis' : reais(anual ? precoAnualDe(p) : p.preco)}
                     </Text>
                     {p.preco > 0 && <Text style={styles.planPrecoPer}>{anual ? '/ano' : '/mês'}</Text>}
                     {p.preco > 0 && anual && <Text style={styles.planPrecoPer}>{`≈ ${reais(precoAnualDe(p) / 12)}/mês`}</Text>}
-                  </View>
+                  </View>}
                 </View>
               </View>
               <View style={styles.planCorpo}>
@@ -309,7 +310,7 @@ export default function PlanosScreen({ navigation }) {
             <View style={styles.infoAcao}>
               <Ionicons name="checkmark-circle" size={20} color={colors.sageFg} />
               <Text style={styles.infoAcaoTxt}>
-                {sel === 0 ? 'Você já está no plano gratuito.' : `${nomeAtual} já é o seu plano.`} Toque em outro plano para ver as opções.
+                {sel === 0 ? 'Você já está no plano gratuito.' : `${nomeAtual} já é o seu plano.`}{vendasNoApp ? ' Toque em outro plano para ver as opções.' : ''}
               </Text>
             </View>
           ) : sel === 0 ? (
@@ -324,6 +325,11 @@ export default function PlanosScreen({ navigation }) {
             ) : (
               <Button title="Voltar" onPress={() => navigation.goBack()} variant="ghost" style={styles.btnSecundario} />
             )
+          ) : !vendasNoApp ? (
+            <View style={styles.infoAcao}>
+              <Ionicons name="information-circle-outline" size={20} color={colors.sageFg} />
+              <Text style={styles.infoAcaoTxt}>{AVISO_SEM_VENDA_IOS}</Text>
+            </View>
           ) : (
             <>
             <UsarCashback ativo={usarCashback} onChange={setUsarCashback} />
@@ -347,7 +353,7 @@ export default function PlanosScreen({ navigation }) {
             </Profundo>
             </>
           )}
-          <Text style={styles.cancelInfo}>Pagamento seguro pelo Stripe. Cancele quando quiser.</Text>
+          {vendasNoApp && <Text style={styles.cancelInfo}>Pagamento seguro pelo Stripe. Cancele quando quiser.</Text>}
         </View>
 
         <View style={{ height: spacing.xxl + insets.bottom }} />

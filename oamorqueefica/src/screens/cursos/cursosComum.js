@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
@@ -210,7 +210,7 @@ export function NotaPrivacidadeCurso({ onTermos, estilo }) {
       <Ionicons name="shield-checkmark-outline" size={16} color={colors.lilasTexto} style={{ marginTop: 1 }} />
       <Text style={c.notaTxt}>
         Registramos as aulas que você conclui só para mostrar o seu avanço. Quem conduz o curso não recebe seu nome, e-mail
-        nem outros dados pessoais. Ao comprar, você concorda com os{' '}
+        nem outros dados pessoais. {Platform.OS === 'ios' ? 'Ao usar os cursos' : 'Ao comprar'}, você concorda com os{' '}
         <Text style={c.notaLink} onPress={onTermos} accessibilityRole="link">Termos de Uso</Text>.
       </Text>
     </View>

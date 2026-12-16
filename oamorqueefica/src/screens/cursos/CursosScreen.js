@@ -8,6 +8,7 @@ import { colors, fonts, spacing, criarEstilos } from '../../theme';
 import { LavandaBg } from '../../components';
 import { useAuth } from '../../hooks/AuthContext';
 import { abrirLink } from '../../utils/abrirLink';
+import { vendasNoApp } from '../../utils/lojaApple';
 import {
   useCursos, useMeusCursos, useCursosForaDaVitrine, TopoCursos, Capa, BarraProgresso,
   aulasOrdenadas, capaCurso, progressoCurso, brl, URL_CURSOS_WEB, useProfissional,
@@ -28,7 +29,7 @@ function CartaoCurso({ curso, acesso, largura, onPress }) {
   const prog = progressoCurso(curso, acesso);
   return (
     <TouchableOpacity style={[s.card, { width: largura }]} onPress={onPress} activeOpacity={0.9}
-      accessibilityLabel={`${curso.titulo}. ${acesso ? 'Seu curso' : brl(curso.preco)}`}>
+      accessibilityLabel={`${curso.titulo}. ${acesso ? 'Seu curso' : vendasNoApp ? brl(curso.preco) : 'Curso'}`}>
       <Capa uri={capaCurso(curso)} raio={0} play>
         <View style={s.capaRodape}>
           <View style={s.selo}><Ionicons name="play-circle" size={13} color="white" /><Text style={s.seloTxt}>{total} {total === 1 ? 'aula' : 'aulas'}</Text></View>
@@ -43,9 +44,9 @@ function CartaoCurso({ curso, acesso, largura, onPress }) {
             <BarraProgresso valor={prog} />
             <Text style={s.cardProg}>{prog >= 1 ? 'Concluído 💜' : prog > 0 ? `${Math.round(prog * 100)}% concluído` : 'Comece quando quiser'}</Text>
           </View>
-        ) : (
+        ) : vendasNoApp ? (
           <Text style={s.cardPreco}>{brl(curso.preco)}</Text>
-        )}
+        ) : null}
       </View>
     </TouchableOpacity>
   );
@@ -115,7 +116,7 @@ export default function CursosScreen({ navigation }) {
                 <View style={s.destaqueRodape}>
                   <NomeProfissional id={destaque.profissionalId} estilo={s.cardProf} />
                   <View style={{ flex: 1 }} />
-                  <Text style={s.cardPreco}>{brl(destaque.preco)}</Text>
+                  {vendasNoApp && <Text style={s.cardPreco}>{brl(destaque.preco)}</Text>}
                   <Ionicons name="chevron-forward" size={18} color={colors.lilasTexto} />
                 </View>
               </TouchableOpacity>

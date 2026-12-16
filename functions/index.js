@@ -4512,3 +4512,86 @@ exports.relatorioVitoriasAdmin = onCall({ memory: '512MiB', timeoutSeconds: 120 
       .map(p => ({ palavra: p.palavra, qtd: p.qtd })).sort((a, b) => b.qtd - a.qtd).slice(0, 40),
   };
 });
+
+// ============================ EXCLUSÃO DE CONTA ==============================
+// Exigência da App Store (regra 5.1.1) e do Google Play: quem cria conta no app
+// precisa conseguir apagá-la por dentro do próprio app. A pessoa confirma na
+// tela de Perfil e esta function:
+//   1. cancela a assinatura da Stripe, se houver (para não haver nova cobrança);
+//   2. apaga usuarios/{uid} com todas as subcoleções (check-ins, diário,
+//      memórias, cartas, cursos, notificações...);
+//   3. apaga os arquivos dela no Storage (foto de perfil e comprovantes);
+//   4. tira o vínculo com o uid dos registros financeiros que precisam ficar
+//      guardados (cashback, resgates, vouchers, pedidos e cliques de afiliados,
+//      indicações de imóveis): o registro fica anônimo;
+//   5. apaga a conta de login (Firebase Auth).
+// Prontuários e consentimentos de atendimento psicológico não são apagados
+// aqui: a profissional tem obrigação legal de guardá-los (Resolução CFP 1/2009).
+const EMAILS_ADMIN_FIXOS = ['carla.zambi.psi@gmail.com', 'larissapjaniques@gmail.com'];
+
+async function anonimizarColecao(colecao, campo, uid) {
+  const snap = await db.collection(colecao).where(campo, '==', uid).get().catch(() => null);
+  if (!snap || snap.empty) return 0;
+  let lote = db.batch();
+  let n = 0;
+  for (const d of snap.docs) {
+    lote.update(d.ref, { [campo]: 'conta-excluida', contaExcluidaEm: admin.firestore.FieldValue.serverTimestamp() });
+    n++;
+    if (n % 400 === 0) { await lote.commit(); lote = db.batch(); }
+  }
+  await lote.commit();
+  return n;
+}
+
+exports.excluirConta = onCall(OPCOES_CHECKOUT, async (request) => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Entre na sua conta para excluí-la.');
+  if (request.data?.confirmacao !== 'EXCLUIR') {
+    throw new HttpsError('invalid-argument', 'Digite EXCLUIR para confirmar.');
+  }
+
+  const userRef = db.collection('usuarios').doc(uid);
+  const dados = (await userRef.get()).data() || {};
+  const email = String(request.auth.token?.email || dados.email || '').toLowerCase();
+  if (dados.role === 'admin' || EMAILS_ADMIN_FIXOS.includes(email)) {
+    throw new HttpsError('failed-precondition', 'Contas de administração não podem ser excluídas pelo app. Fale com a equipe técnica.');
+  }
+
+  // 1. Assinatura
+  if (dados.stripeSubscriptionId) {
+    try {
+      const stripe = Stripe(STRIPE_SECRET_KEY.value());
+      await stripe.subscriptions.cancel(dados.stripeSubscriptionId);
+    } catch (e) {
+      // Já cancelada ou inexistente: segue. Outro erro impede a exclusão,
+      // para a pessoa não continuar sendo cobrada sem conta.
+      if (e?.code !== 'resource_missing') {
+        console.error('[excluirConta] falha ao cancelar assinatura', uid, e?.message);
+        throw new HttpsError('unavailable', 'Não conseguimos cancelar sua assinatura agora. Tente de novo em alguns minutos.');
+      }
+    }
+  }
+
+  // 2. Perfil e subcoleções
+  await db.recursiveDelete(userRef);
+
+  // 3. Arquivos
+  const bucket = admin.storage().bucket();
+  await Promise.all([`perfis/${uid}/`, `comprovantesAfiliados/${uid}/`].map(prefix =>
+    bucket.deleteFiles({ prefix, force: true }).catch(() => {})));
+
+  // 4. Registros que ficam guardados, sem vínculo com a pessoa
+  await Promise.all([
+    ['cashback', 'usuarioId'], ['resgates', 'usuarioId'], ['vouchers', 'usuarioId'],
+    ['pedidosCashbackAfiliado', 'usuarioId'], ['rastreiosAfiliados', 'usuarioId'],
+    ['indicacoesImoveis', 'uid'],
+  ].map(([c, campo]) => anonimizarColecao(c, campo, uid)));
+
+  // 5. Login
+  await admin.auth().deleteUser(uid).catch((e) => {
+    if (e?.code !== 'auth/user-not-found') throw e;
+  });
+
+  console.log('[excluirConta] conta excluída', uid);
+  return { ok: true };
+});
