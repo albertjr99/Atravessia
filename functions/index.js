@@ -408,6 +408,9 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
       } else if (session.metadata?.tipo === 'material_jornada') {
         // Materiais pagos das jornadas (ver functions/materiaisJornada.js).
         await materiaisJornada.processarCompraMaterialJornada(stripe, session);
+      } else if (session.metadata?.tipo === 'atendimento') {
+        // Atendimento pago: participante confirmada (functions/atendimentosPagamento.js).
+        await processarPagamentoAtendimento(stripe, session);
       } else {
         await definirPlano(session.metadata?.uid, Number(session.metadata?.planoId), {
           stripeSubscriptionId: session.subscription,
@@ -437,6 +440,7 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
       const session = event.data.object;
       if (session.metadata?.tipo === 'curso') await processarCompraCurso(stripe, session);
       if (session.metadata?.tipo === 'material_jornada') await materiaisJornada.processarCompraMaterialJornada(stripe, session);
+      else if (session.metadata?.tipo === 'atendimento') await processarPagamentoAtendimento(stripe, session);
       break;
     }
     case 'charge.refunded': {
@@ -3122,8 +3126,47 @@ async function configAtendimentos() {
     telaPacientes: d.telaPacientes === true,                // padrão: paciente NÃO compartilha tela
     crp: String(d.crp || '').slice(0, 40),
     nomeProfissional: String(d.nomeProfissional || '').slice(0, 120),
+    modalidades: modalidadesDe(d.modalidades),
   };
 }
+
+// ---- Modalidade e cobrança -------------------------------------------------
+// Modalidade (tipo de sessão): lista editável em configuracoes/atendimentos
+// .modalidades = [{ id, nome }]; sem lista, vale a padrão abaixo. O atendimento
+// guarda o id e o nome (modalidade, modalidadeNome), para continuar certo
+// mesmo se a lista mudar depois. Combina com tipo individual/grupo.
+// Cobrança: cobranca 'gratuito' | 'pago' e valorCentavos = preço POR PESSOA.
+// Pagamento de cada participante: ver functions/atendimentosPagamento.js.
+// (Atendimentos antigos, sem `cobranca`, não exigem pagamento.)
+const MODALIDADES_PADRAO = [{ id: 'terapia', nome: 'Terapia' }, { id: 'constelacao', nome: 'Constelação familiar' }];
+function modalidadesDe(lista) {
+  const vistas = new Set();
+  const ok = (Array.isArray(lista) ? lista : []).map(m => ({
+    id: String(m?.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40),
+    nome: String(m?.nome || '').trim().slice(0, 60),
+  })).filter(m => m.id && m.nome && !vistas.has(m.id) && vistas.add(m.id)).slice(0, 20);
+  return ok.length ? ok : MODALIDADES_PADRAO;
+}
+function modalidadeEscolhida(cfg, id) {
+  return cfg.modalidades.find(m => m.id === String(id || '')) || cfg.modalidades[0];
+}
+const nomeModalidade = (a) => a?.modalidadeNome || 'Terapia';
+const descricaoAtendimento = (a) => `${nomeModalidade(a)} ${a?.tipo === 'grupo' ? 'em grupo' : 'individual'}`;
+function cobrancaDe(cobranca, valor) {
+  if (cobranca !== 'pago') return { cobranca: 'gratuito', valorCentavos: null };
+  const c = valorOpcional(valor);
+  if (c == null || c < 100) throw new HttpsError('invalid-argument', 'Informe o valor por pessoa (a partir de R$ 1,00) ou marque como gratuito.');
+  return { cobranca: 'pago', valorCentavos: c };
+}
+// 'gratuito' | 'pendente' | 'pago' (Stripe) | 'pago_fora' | 'isento'
+function statusPagamentoParticipante(a, p) {
+  const st = p?.pagamento?.status;
+  if (st === 'pago' || st === 'pago_fora' || st === 'isento') return st;
+  return a?.cobranca === 'pago' ? 'pendente' : 'gratuito';
+}
+// Vagas na sala do Daily: participantes + a profissional + 2 de folga
+// (reconexão em outro aparelho). Ajustado quando entra gente no grupo.
+const vagasSala = (n) => Math.max(n, 1) + 3;
 // Página para onde o provedor manda a pessoa ao sair da chamada (o app fecha a
 // sala ao ver esse endereço; a página do convite mostra "Sessão encerrada").
 const ATEND_URL_SAIDA = `${ATEND_URL_CONVITE}?saiu=1`;
@@ -3207,6 +3250,9 @@ const PROVEDORES_VIDEO = {
     async atualizarSala(sala, { inicioMs, fimMs }) {
       await dailyApi(`/rooms/${encodeURIComponent(sala.roomName)}`, 'POST', { properties: janelaSala(inicioMs, fimMs) });
     },
+    async ajustarVagas(sala, maxParticipantes) {
+      await dailyApi(`/rooms/${encodeURIComponent(sala.roomName)}`, 'POST', { properties: { max_participants: maxParticipantes } });
+    },
     // Reaplica as travas (ex.: a Carla desligou o chat depois de criar a sessão).
     async aplicarTravas(sala, cfg, tipo) {
       await dailyApi(`/rooms/${encodeURIComponent(sala.roomName)}`, 'POST', { properties: travasSalaDaily(cfg, tipo) });
@@ -3274,6 +3320,7 @@ const PROVEDORES_VIDEO = {
       return { roomName: nome, salaUrl: `https://meet.jit.si/${nome}` };
     },
     async atualizarSala() {},
+    async ajustarVagas() {},
     async aplicarTravas() {},
     async excluirSala() {},
     async urlParticipante(sala, { nome, anfitria, cfg }) {
@@ -3363,6 +3410,8 @@ async function concederBeneficioAtendimento(uid, fimMs, dias) {
 function dadosPublicosAtendimento(a) {
   return {
     titulo: a.titulo, tipo: a.tipo, status: a.status,
+    modalidadeNome: nomeModalidade(a), cobranca: a.cobranca === 'pago' ? 'pago' : 'gratuito',
+    valorCentavos: a.cobranca === 'pago' ? (a.valorCentavos || 0) : 0,
     inicio: a.inicio?.toMillis?.() || 0, fim: a.fim?.toMillis?.() || 0, duracaoMin: a.duracaoMin,
     profissionalNome: a.profissionalNome || '', crp: a.crp || '',
     modoTeste: a.provedor !== 'daily',
@@ -3384,7 +3433,10 @@ exports.criarAtendimento = onCall(OPCOES_ATEND, async (request) => {
   if (!cfg.ativo) throw new HttpsError('failed-precondition', 'Os atendimentos estão desligados em Atendimentos › Configurações.');
   const d = request.data || {};
   const tipo = d.tipo === 'grupo' ? 'grupo' : 'individual';
-  const titulo = String(d.titulo || '').trim().slice(0, 120) || (tipo === 'grupo' ? 'Atendimento em grupo' : 'Atendimento individual');
+  const modalidade = modalidadeEscolhida(cfg, d.modalidade);
+  const titulo = String(d.titulo || '').trim().slice(0, 120) || `${modalidade.nome} ${tipo === 'grupo' ? 'em grupo' : 'individual'}`;
+  // Apps antigos não mandam `cobranca`: mantém o "valor (opcional)" de antes, sem exigir pagamento.
+  const cobranca = d.cobranca !== undefined ? cobrancaDe(d.cobranca, d.valor) : null;
   const { inicioMs, duracaoMin, fimMs } = horarioValido(d.inicio, d.duracaoMin);
   const pessoas = (Array.isArray(d.participantes) ? d.participantes : []).map(limparPessoa);
   if (!pessoas.length) throw new HttpsError('invalid-argument', 'Adicione pelo menos uma pessoa.');
@@ -3393,7 +3445,7 @@ exports.criarAtendimento = onCall(OPCOES_ATEND, async (request) => {
 
   const prof = (await db.collection('usuarios').doc(uid).get()).data() || {};
   const provedor = provedorEfetivo(cfg);
-  const sala = await PROVEDORES_VIDEO[provedor].criarSala({ inicioMs, fimMs, maxParticipantes: Math.max(pessoas.length + 2, 3), cfg, tipo });
+  const sala = await PROVEDORES_VIDEO[provedor].criarSala({ inicioMs, fimMs, maxParticipantes: vagasSala(pessoas.length), cfg, tipo });
 
   const ref = db.collection('atendimentos').doc();
   const participantes = [];
@@ -3406,6 +3458,7 @@ exports.criarAtendimento = onCall(OPCOES_ATEND, async (request) => {
   const batch = db.batch();
   batch.set(ref, {
     tipo, titulo, status: 'agendado', provedor,
+    modalidade: modalidade.id, modalidadeNome: modalidade.nome,
     profissionalUid: uid,
     profissionalNome: cfg.nomeProfissional || prof.nome || 'Psicóloga Atravessia',
     crp: cfg.crp,
@@ -3414,8 +3467,7 @@ exports.criarAtendimento = onCall(OPCOES_ATEND, async (request) => {
     duracaoMin,
     participantesUids: [],
     totalParticipantes: participantes.length,
-    valorCentavos: valorOpcional(d.valor),
-    pago: d.pago === true,
+    ...(cobranca || { valorCentavos: valorOpcional(d.valor), pago: d.pago === true }),
     lembrete60Enviado: false, lembrete10Enviado: false,
     criadoEm: agora, atualizadoEm: agora,
   });
@@ -3444,8 +3496,13 @@ exports.atualizarAtendimento = onCall(OPCOES_ATEND, async (request) => {
   let fimMs = a.fim?.toMillis?.() || Date.now();
 
   if (d.titulo != null) upd.titulo = String(d.titulo).trim().slice(0, 120) || a.titulo;
-  if (d.valor !== undefined) upd.valorCentavos = valorOpcional(d.valor);
-  if (d.pago !== undefined) upd.pago = d.pago === true;
+  if (d.modalidade !== undefined) {
+    const m = modalidadeEscolhida(await configAtendimentos(), d.modalidade);
+    Object.assign(upd, { modalidade: m.id, modalidadeNome: m.nome });
+  }
+  if (d.cobranca !== undefined) Object.assign(upd, cobrancaDe(d.cobranca, d.valor));
+  else if (d.valor !== undefined) upd.valorCentavos = valorOpcional(d.valor);
+  if (d.pago !== undefined && d.cobranca === undefined) upd.pago = d.pago === true;
   if (d.inicio != null || d.duracaoMin != null) {
     const h = horarioValido(d.inicio ?? a.inicio.toMillis(), d.duracaoMin ?? a.duracaoMin);
     fimMs = h.fimMs;
@@ -3467,6 +3524,10 @@ exports.atualizarAtendimento = onCall(OPCOES_ATEND, async (request) => {
       const id = idParticipante();
       participantes.push({ id, nome: p.nome, email: p.email, convite: await novoConvite(d.id, id, p.nome, p.email, fimMs), status: 'convidado', uid: null });
     }
+    // Mais gente no grupo: a sala do Daily ganha as vagas correspondentes.
+    if (sala && prov.ajustarVagas) {
+      await prov.ajustarVagas(sala, vagasSala(ativos + novos.length)).catch(e => console.warn('[Atendimentos] vagas', e?.message));
+    }
   }
   if (Array.isArray(d.remover) && d.remover.length) {
     participantes = participantes.map(p => {
@@ -3487,7 +3548,10 @@ exports.atualizarAtendimento = onCall(OPCOES_ATEND, async (request) => {
   // Aviso de cancelamento ou de novo horário para quem já aceitou.
   if ((upd.status === 'cancelado' && a.status !== 'cancelado') || upd.inicio) {
     const quando = (upd.inicio || a.inicio).toDate().toLocaleString('pt-BR', { timeZone: TIMEZONE, dateStyle: 'short', timeStyle: 'short' });
-    const texto = upd.status === 'cancelado' ? `O atendimento de ${quando} foi cancelado. Se precisar, fale com a sua psicóloga.` : `Seu atendimento mudou para ${quando}.`;
+    const desc = descricaoAtendimento({ ...a, ...upd });
+    const texto = upd.status === 'cancelado'
+      ? `A sessão de ${desc} de ${quando} foi cancelada.${(upd.cobranca || a.cobranca) === 'pago' ? ' Se você já pagou, sua psicóloga vai combinar a devolução com você.' : ''} Se precisar, fale com ela.`
+      : `Sua sessão de ${desc} mudou para ${quando}.`;
     await avisarParticipantesAtendimento(upd.participantesUids, texto);
   }
   return { ok: true };
@@ -3556,7 +3620,15 @@ exports.obterConviteAtendimento = onCall(OPCOES_ATEND, async (request) => {
   const { c, a } = await conviteValido(request);
   const uid = request.auth?.uid || null;
   const expirado = (c.expiraEm?.toMillis?.() || 0) < Date.now();
+  // Situação do pagamento só para a dona do convite (já vinculado à conta dela).
+  let pagamento = null;
+  if (uid && c.uid === uid) {
+    const priv = (await db.collection('atendimentosPrivado').doc(c.atendimentoId).get()).data() || {};
+    const eu = (priv.participantes || []).find(p => p.id === c.participanteId);
+    pagamento = { status: statusPagamentoParticipante(a, eu), valorCentavos: a.cobranca === 'pago' ? (a.valorCentavos || 0) : 0 };
+  }
   return {
+    pagamento,
     tcleJaAceito: !c.uid && await tcleJaAceito(uid),
     atendimento: dadosPublicosAtendimento(a),
     convidada: { nome: c.nome, email: c.uid ? '' : (c.email || '') },
@@ -3619,7 +3691,7 @@ exports.aceitarConviteAtendimento = onCall(OPCOES_ATEND, async (request) => {
   });
   const cfg = await configAtendimentos();
   const beneficio = await concederBeneficioAtendimento(uid, a.fim?.toMillis?.() || Date.now(), cfg.beneficioDias);
-  return { ok: true, atendimentoId: c.atendimentoId, beneficio };
+  return { ok: true, atendimentoId: c.atendimentoId, beneficio, pagamentoPendente: a.cobranca === 'pago' };
 });
 
 // ---- Autenticada: entrar na sala ---------------------------------------------
@@ -3633,6 +3705,16 @@ exports.entrarNaSala = onCall(OPCOES_ATEND, async (request) => {
   const anfitria = a.profissionalUid === uid;
   if (!anfitria && !(a.participantesUids || []).includes(uid)) throw new HttpsError('permission-denied', 'Você não está neste atendimento.');
   if (a.status === 'cancelado') throw new HttpsError('failed-precondition', 'Este atendimento foi cancelado.');
+  const priv = (await db.collection('atendimentosPrivado').doc(id).get()).data() || {};
+  const eu = (priv.participantes || []).find(p => p.uid === uid);
+  if (!anfitria && eu?.status === 'removido') throw new HttpsError('permission-denied', 'Você não está mais neste atendimento.');
+  // Atendimento pago: a participante entra depois de pagar (a profissional sempre entra).
+  // details.motivo 'pagamento': o app e a página do convite mostram "Pagar e confirmar presença".
+  if (!anfitria && statusPagamentoParticipante(a, eu) === 'pendente') {
+    throw new HttpsError('failed-precondition',
+      `Para entrar na sala, confirme sua presença com o pagamento de ${reaisTexto(a.valorCentavos || 0)}.`,
+      { motivo: 'pagamento', valorCentavos: a.valorCentavos || 0 });
+  }
   const inicioMs = a.inicio.toMillis();
   const fimMs = a.fim.toMillis();
   const antes = (anfitria ? ATEND_LIBERA_ANTES_PROF_MIN : ATEND_LIBERA_ANTES_MIN) * 60000;
@@ -3647,9 +3729,6 @@ exports.entrarNaSala = onCall(OPCOES_ATEND, async (request) => {
   const sala = (await db.collection('atendimentosSala').doc(id).get()).data();
   if (!sala) throw new HttpsError('not-found', 'A sala deste atendimento não foi encontrada.');
   const cfg = await configAtendimentos();
-  const priv = (await db.collection('atendimentosPrivado').doc(id).get()).data() || {};
-  const eu = (priv.participantes || []).find(p => p.uid === uid);
-  if (!anfitria && eu?.status === 'removido') throw new HttpsError('permission-denied', 'Você não está mais neste atendimento.');
   const nome = anfitria ? `${a.profissionalNome || 'Psicóloga'} (anfitriã)` : (eu?.nome || 'Participante');
   const prov = PROVEDORES_VIDEO[sala.provedor] || PROVEDORES_VIDEO.jitsi;
   // Nome vem do convite (paciente) ou das Configurações (anfitriã): nunca do aparelho.
@@ -3685,21 +3764,34 @@ exports.lembretesAtendimento = onSchedule({ schedule: 'every 5 minutes', timeZon
     const faltaMin = (a.inicio.toMillis() - agora) / 60000;
     let marca = null;
     let texto = '';
+    const desc = descricaoAtendimento(a);
     if (faltaMin <= 12 && !a.lembrete10Enviado) {
       marca = { lembrete10Enviado: true, lembrete60Enviado: true };
-      texto = 'Seu atendimento começa em 10 minutos. A sala já está aberta: toque para entrar.';
+      texto = `Sua sessão de ${desc} começa em 10 minutos. A sala já está aberta: toque para entrar.`;
     } else if (faltaMin <= 61 && faltaMin > 12 && !a.lembrete60Enviado) {
       marca = { lembrete60Enviado: true };
-      texto = 'Seu atendimento começa em 1 hora. Se puder, procure um lugar reservado e teste a câmera e o microfone.';
+      texto = `Sua sessão de ${desc} começa em 1 hora. Se puder, procure um lugar reservado e teste a câmera e o microfone.`;
     }
     if (!marca) continue;
     await docSnap.ref.update(marca);
     // 10 min antes: o toque no push abre a SALA direto (sem passar por listas).
     const naHora = faltaMin <= 12;
     const extra = { atendimentoId: docSnap.id };
-    await avisarParticipantesAtendimento(a.participantesUids || [], texto, naHora ? 'SalaAtendimento' : 'MeusAtendimentos', extra);
+    // Atendimento pago: quem ainda não pagou recebe o lembrete com o pagamento
+    // (o toque abre a sala, que mostra "Pagar e confirmar presença").
+    let uids = a.participantesUids || [];
+    if (a.cobranca === 'pago' && uids.length) {
+      const priv = (await db.collection('atendimentosPrivado').doc(docSnap.id).get()).data() || {};
+      const pendentes = new Set((priv.participantes || [])
+        .filter(p => p.uid && p.status !== 'removido' && statusPagamentoParticipante(a, p) === 'pendente').map(p => p.uid));
+      uids = uids.filter(u => !pendentes.has(u));
+      await avisarParticipantesAtendimento([...pendentes],
+        `Sua sessão de ${desc} começa em ${naHora ? '10 minutos' : '1 hora'}. Falta confirmar sua presença com o pagamento: toque para concluir.`,
+        'SalaAtendimento', extra);
+    }
+    await avisarParticipantesAtendimento(uids, texto, naHora ? 'SalaAtendimento' : 'MeusAtendimentos', extra);
     await avisarParticipantesAtendimento([a.profissionalUid],
-      `${a.titulo}: começa em ${naHora ? '10 minutos. Toque para abrir a sala' : '1 hora'}.`, naHora ? 'SalaAtendimento' : 'AdminAtendimentos', extra);
+      `${a.titulo} (${desc}): começa em ${naHora ? '10 minutos. Toque para abrir a sala' : '1 hora'}.`, naHora ? 'SalaAtendimento' : 'AdminAtendimentos', extra);
   }
 });
 
@@ -4518,7 +4610,7 @@ exports.relatorioVitoriasAdmin = onCall({ memory: '512MiB', timeoutSeconds: 120 
   };
 });
 
-// ============================ EXCLUSÃO DE CONTA =======================
+// ============================ EXCLUSÃO DE CONTA ================
 // Exigência da App Store (regra 5.1.1) e do Google Play: quem cria conta no app
 // precisa conseguir apagá-la por dentro do próprio app. A pessoa confirma na
 // tela de Perfil e esta function:
@@ -4620,3 +4712,16 @@ Object.assign(exports, {
   criarCheckoutMaterialJornada: materiaisJornada.criarCheckoutMaterialJornada,
   urlMaterialJornada: materiaisJornada.urlMaterialJornada,
 });
+
+// =============================================================================
+// ATENDIMENTOS — pagamento por participante (functions/atendimentosPagamento.js)
+// =============================================================================
+// processarPagamentoAtendimento é usado pelo stripeWebhook (acima); os demais
+// são Cloud Functions chamáveis.
+const { processarPagamentoAtendimento, ...funcoesPagamentoAtendimento } = require('./atendimentosPagamento')({
+  db, admin, onCall, HttpsError, OPCOES_CHECKOUT, stripeDe, getOrCreateCustomer, criarSessaoCheckout,
+  opcoesCheckoutStudio, comErroPagamento, carregarAtendimentoDaProfissional, enviarPush, idValido,
+  urlRetorno: urlRetornoCurso, reaisTexto, TIMEZONE, SITE_URL, TEXTO_ACEITE_TERMOS,
+  descricaoAtendimento, statusPagamentoParticipante, centavos,
+});
+Object.assign(exports, funcoesPagamentoAtendimento);

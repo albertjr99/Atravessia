@@ -7,16 +7,20 @@ import { httpsCallable } from 'firebase/functions';
 import { auth, functions } from './firebase';
 import { Topo } from './cursosVisual';
 import { TCLE_VERSAO, TCLE_RESUMO, TCLE_TEXTO } from './tcleAtendimento';
+import { reais } from './atendimentosUtil';
 
 // Página do convite do atendimento online: atendimento.html?c=<token>.
 // 1) mostra a sessão; 2) cria a conta Atravessia (ou entra) e aceita o termo;
-// 3) teste de câmera e microfone; 4) "Entrar na sala" (libera 10 min antes);
-// 5) depois da sessão, convite para continuar no app.
+// 3) atendimento pago: "Pagar e confirmar presença" (Stripe Checkout);
+// 4) teste de câmera e microfone; 5) "Entrar na sala" (libera 10 min antes);
+// 6) depois da sessão, convite para continuar no app.
 const PLAY_STORE = 'https://play.google.com/store/apps/details?id=com.atravessia';
 const APP_WEB = '/app/';
 
 const chamar = (nome, dados) => httpsCallable(functions, nome)(dados).then(r => r.data);
 const tokenDaUrl = () => new URLSearchParams(window.location.search).get('c') || '';
+// Volta da página de pagamento: atendimento.html?c=<token>&pagamento=ok|cancelado
+const retornoPagamento = () => new URLSearchParams(window.location.search).get('pagamento') || '';
 
 const dataHora = (ms) => new Date(ms).toLocaleString('pt-BR', {
   weekday: 'long', day: '2-digit', month: 'long', hour: '2-digit', minute: '2-digit',
@@ -150,8 +154,10 @@ function AtendimentoConvitePagina() {
           )
         ) : etapa === 'chamada' && chamada ? (
           <Chamada chamada={chamada} onSair={() => setEtapa('fim')} />
+        ) : info.pagamento?.status === 'pendente' ? (
+          <PagarPresenca info={info} token={token} recarregar={carregar} />
         ) : (
-          <SalaPronta info={info} onEntrar={(c) => { setChamada(c); setEtapa('chamada'); }} beneficio={beneficio} />
+          <SalaPronta info={info} onEntrar={(c) => { setChamada(c); setEtapa('chamada'); }} beneficio={beneficio} recarregar={carregar} />
         )}
       </div>
     );
@@ -168,14 +174,18 @@ function AtendimentoConvitePagina() {
 function CartaoSessao({ a, convidada }) {
   return (
     <section className="cz-cartao at-sessao">
-      <span className="at-sobre">{a.tipo === 'grupo' ? 'Atendimento em grupo' : 'Atendimento individual'} · online</span>
+      <span className="at-sobre">{a.modalidadeNome || 'Terapia'} · {a.tipo === 'grupo' ? 'em grupo' : 'individual'} · online</span>
       <h1 className="at-titulo">{a.titulo}</h1>
       {convidada?.nome && <p className="at-texto">Olá, <strong>{convidada.nome.split(' ')[0]}</strong>. Que bom ter você aqui.</p>}
       <ul className="at-dados">
         <li><span>Com</span><strong>{a.profissionalNome}{a.crp ? ` · CRP ${a.crp}` : ''}</strong></li>
         <li><span>Quando</span><strong>{dataHora(a.inicio)}</strong></li>
         <li><span>Duração</span><strong>{a.duracaoMin} minutos</strong></li>
+        <li><span>Valor</span><strong>{a.cobranca === 'pago' && a.valorCentavos > 0 ? `${reais(a.valorCentavos)} por pessoa` : 'Gratuito'}</strong></li>
       </ul>
+      {a.cobranca === 'pago' && a.valorCentavos > 0 && (
+        <p className="at-texto at-sutil">Depois de aceitar o convite, você confirma sua presença com o pagamento (seguro, pela Stripe). A sala é liberada para você em seguida.</p>
+      )}
     </section>
   );
 }
@@ -315,7 +325,64 @@ function falta(ms) {
   return `${m} min e ${s % 60} s`;
 }
 
-function SalaPronta({ info, onEntrar, beneficio }) {
+// Atendimento pago: depois do aceite, a pessoa paga para confirmar a presença.
+// A confirmação chega pelo webhook do Stripe em segundos; ao voltar da página
+// de pagamento, esta tela confere de novo algumas vezes.
+function PagarPresenca({ info, token, recarregar }) {
+  const valor = info.pagamento?.valorCentavos || info.atendimento.valorCentavos || 0;
+  const [abrindo, setAbrindo] = useState(false);
+  const [erro, setErro] = useState('');
+  const voltou = retornoPagamento();
+  const [aguardando, setAguardando] = useState(voltou === 'ok');
+
+  useEffect(() => {
+    if (!aguardando) return undefined;
+    let n = 0;
+    const t = setInterval(() => { n += 1; if (n > 20) { clearInterval(t); setAguardando(false); } else recarregar(); }, 6000);
+    return () => clearInterval(t);
+  }, [aguardando, recarregar]);
+
+  const pagar = async () => {
+    setErro(''); setAbrindo(true);
+    try {
+      const base = `${window.location.origin}${window.location.pathname}?c=${encodeURIComponent(token)}`;
+      const r = await chamar('criarCheckoutAtendimento', {
+        atendimentoId: info.atendimentoId, successUrl: `${base}&pagamento=ok`, cancelUrl: `${base}&pagamento=cancelado`,
+      });
+      if (r?.url) { window.location.href = r.url; return; }
+      await recarregar();
+    } catch (e) { setErro(e?.message || 'Não foi possível abrir o pagamento. Tente de novo em instantes.'); }
+    setAbrindo(false);
+  };
+
+  return (
+    <section className="cz-cartao at-entrar">
+      <h2>Confirme sua presença</h2>
+      {aguardando ? (
+        <>
+          <p className="at-texto">Recebemos o seu retorno do pagamento. Estamos aguardando a confirmação, que costuma levar alguns segundos.</p>
+          <div className="cz-centro" style={{ minHeight: 60 }}><div className="cz-spinner" /></div>
+          <button type="button" className="cz-btn-sec at-largo" onClick={recarregar}>Conferir agora</button>
+        </>
+      ) : (
+        <>
+          <p className="at-texto">
+            Seu convite está ligado à sua conta. Este atendimento tem o valor de <strong>{reais(valor)}</strong>.
+            Com o pagamento, sua presença fica confirmada e a sala é liberada para você no horário.
+          </p>
+          {voltou === 'cancelado' && <p className="at-texto at-sutil">O pagamento não foi concluído. Quando quiser, é só tentar de novo.</p>}
+          {erro && <p className="cz-erro">{erro}</p>}
+          <button type="button" className="cz-btn at-largo" onClick={pagar} disabled={abrindo}>
+            {abrindo ? 'Abrindo o pagamento…' : `Pagar e confirmar presença · ${reais(valor)}`}
+          </button>
+          <p className="at-sutil at-dica">Pagamento seguro pela Stripe. Se tiver combinado outra forma de pagamento com a sua psicóloga, fale com ela: ela pode confirmar sua presença por lá.</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function SalaPronta({ info, onEntrar, beneficio, recarregar }) {
   const a = info.atendimento;
   const agora = useRelogio(info.offset);
   const liberaEm = a.inicio - info.liberaAntesMin * 60000;
@@ -331,7 +398,11 @@ function SalaPronta({ info, onEntrar, beneficio }) {
       pararTesteRef.current?.(); // libera a câmera para a chamada
       if (!c.embutir) window.open(c.url, '_blank', 'noopener');
       onEntrar(c);
-    } catch (e) { setErro(e?.message || 'Não foi possível abrir a sala.'); }
+    } catch (e) {
+      // Atendimento passou a ser pago (ou a marcação foi desfeita): volta para o pagamento.
+      if (e?.details?.motivo === 'pagamento') { await recarregar?.(); setEntrando(false); return; }
+      setErro(e?.message || 'Não foi possível abrir a sala.');
+    }
     setEntrando(false);
   };
 
@@ -339,7 +410,7 @@ function SalaPronta({ info, onEntrar, beneficio }) {
     <>
       <section className="cz-cartao at-ok-cartao">
         <p className="at-texto" style={{ margin: 0 }}>
-          <strong>Tudo certo, seu convite está ligado à sua conta.</strong>{' '}
+          <strong>{info.pagamento && info.pagamento.status !== 'gratuito' ? 'Tudo certo, sua presença está confirmada.' : 'Tudo certo, seu convite está ligado à sua conta.'}</strong>{' '}
           {beneficio?.tipo === 'cortesia' && beneficio.ate
             ? `Seu acesso de cortesia ao app Atravessia vale até ${dataCurta(beneficio.ate)} e é renovado a cada sessão.`
             : 'Você também encontra este atendimento no app Atravessia, em Perfil › Meus atendimentos.'}
