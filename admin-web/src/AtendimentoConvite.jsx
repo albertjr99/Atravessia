@@ -14,7 +14,8 @@ import { reais } from './atendimentosUtil';
 // 3) atendimento pago: "Pagar e confirmar presença" (Stripe Checkout);
 // 4) teste de câmera e microfone; 5) "Entrar na sala" (libera 10 min antes);
 // 6) depois da sessão, convite para continuar no app.
-const PLAY_STORE = 'https://play.google.com/store/apps/details?id=com.atravessia';
+// Link único: abre a App Store no iPhone e o Google Play no Android (public/baixar.html).
+const PLAY_STORE = '/baixar';
 const APP_WEB = '/app/';
 
 const chamar = (nome, dados) => httpsCallable(functions, nome)(dados).then(r => r.data);
@@ -483,7 +484,7 @@ function PosSessao({ beneficio }) {
       </p>
       <p className="at-texto at-sutil">Entre com o mesmo e-mail e senha que você usou aqui.</p>
       <div className="at-botoes">
-        <a className="cz-btn" href={PLAY_STORE} target="_blank" rel="noopener noreferrer">Baixar na Google Play</a>
+        <a className="cz-btn" href={PLAY_STORE} target="_blank" rel="noopener noreferrer">Baixar o app Atravessia</a>
         <a className="cz-btn-sec" href={APP_WEB}>Usar no navegador (iPhone e computador)</a>
       </div>
       <p className="at-sutil at-dica">No iPhone, abra no Safari e toque em Compartilhar › Adicionar à Tela de Início.</p>
