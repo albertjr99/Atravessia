@@ -663,7 +663,7 @@ export default function RelatoriosScreen({ navigation, route }) {
     try {
       const html = montarHtml();
       // A4 em pontos (o padrão do expo-print é Carta).
-      const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842 });
+      const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842, margins: { left: 0, top: 0, right: 0, bottom: 0 } });
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
         await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: 'Exportar relatório' });

@@ -154,13 +154,15 @@ const CSS = `
   .serif { font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif; font-style: italic; }
 
   /* Aurora que se repete atrás de cada página (position: fixed na impressão). */
-  .aurora { position: fixed; top: 0; left: 0; width: 210mm; height: 297mm; z-index: -1; }
+  .aurora { position: fixed; top: 0; left: 0; width: 210mm; height: 296mm; z-index: -1; }
   .capa-aurora { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; }
 
   /* ── Capa ── */
-  .capa { position: relative; height: 296.5mm; overflow: hidden; page-break-after: always; break-after: page;
+  /* Um pouco menor que a folha (297mm): no iPhone, qualquer sobra empurrava
+     o conteúdo e gerava uma página em branco depois da capa. */
+  .capa { position: relative; height: 294mm; overflow: hidden; page-break-after: always; break-after: page;
     padding: 14mm 18mm 12mm; display: flex; flex-direction: column; align-items: center; text-align: center; background: ${C.bg}; }
-  .capa.unica { page-break-after: auto; break-after: auto; height: 296mm; }
+  .capa.unica { page-break-after: auto; break-after: auto; height: 294mm; }
   .capa > * { position: relative; }
   .capa-vazio { margin-top: 40px; width: 100%; padding: 40px 28px; background: rgba(255,255,255,0.72); border: 1px solid rgba(255,255,255,0.95);
     border-radius: 32px; box-shadow: 0 18px 44px rgba(58,40,110,0.12); }

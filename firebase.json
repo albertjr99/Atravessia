@@ -27,6 +27,10 @@
     ],
     "rewrites": [
       {
+        "source": "/baixar",
+        "destination": "/baixar.html"
+      },
+      {
         "source": "/app/**",
         "destination": "/app/index.html"
       },

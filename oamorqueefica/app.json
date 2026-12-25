@@ -23,7 +23,8 @@
           "audio"
         ],
         "ITSAppUsesNonExemptEncryption": false
-      }
+      },
+      "icon": "./assets/icon-ios.png"
     },
     "android": {
       "adaptiveIcon": {

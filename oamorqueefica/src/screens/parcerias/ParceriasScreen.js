@@ -317,9 +317,9 @@ export default function ParceriasScreen({ navigation }) {
 
         {/* Hero */}
         <View style={s.hero}>
-          <Text style={s.heroTitle}>Descontos exclusivos para cuidar de você</Text>
+          <Text style={s.heroTitle}>Benefícios, parcerias e eventos</Text>
           <Text style={s.heroSub}>
-            Você é o autor da sua história e a Atravessia caminha com você. Experimente a vida — descubra parceiros e benefícios para viver melhor o hoje.
+            Você é o autor da sua história e a Atravessia caminha com você. Experimente a vida — descubra benefícios, parcerias e eventos para viver melhor o hoje.
           </Text>
           {!!video && <BotaoApresentacao onPress={() => setVerVideo(true)} style={{ alignSelf: 'center', marginTop: 4 }} />}
         </View>

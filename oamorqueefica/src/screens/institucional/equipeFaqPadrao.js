@@ -70,6 +70,6 @@ export const FAQ_SUGERIDAS = [
   {
     pergunta: 'Como falo com a equipe da Atravessia?',
     categoria: 'Contato',
-    resposta: 'Dúvidas, pedidos de cancelamento, reembolso ou sobre seus dados podem ser enviados pelos canais de contato do app e da página da Atravessia na Google Play. Também é possível escrever para carla.zambi.psi@gmail.com.\n\nRespondemos com carinho assim que possível.',
+    resposta: 'Dúvidas, pedidos de cancelamento, reembolso ou sobre seus dados podem ser enviados pelos canais de contato do app e da página da Atravessia na App Store e no Google Play. Também é possível escrever para carla.zambi.psi@gmail.com.\n\nRespondemos com carinho assim que possível.',
   },
 ];
