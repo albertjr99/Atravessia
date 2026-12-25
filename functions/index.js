@@ -405,6 +405,9 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
       } else if (session.metadata?.tipo === 'curso') {
         // Cursos Atravessia: matrícula + acesso (ver seção CURSOS no fim do arquivo).
         await processarCompraCurso(stripe, session);
+      } else if (session.metadata?.tipo === 'material_jornada') {
+        // Materiais pagos das jornadas (ver functions/materiaisJornada.js).
+        await materiaisJornada.processarCompraMaterialJornada(stripe, session);
       } else {
         await definirPlano(session.metadata?.uid, Number(session.metadata?.planoId), {
           stripeSubscriptionId: session.subscription,
@@ -433,10 +436,12 @@ exports.stripeWebhook = onRequest({ secrets: [STRIPE_SECRET_KEY, STRIPE_WEBHOOK_
     case 'checkout.session.async_payment_succeeded': {
       const session = event.data.object;
       if (session.metadata?.tipo === 'curso') await processarCompraCurso(stripe, session);
+      if (session.metadata?.tipo === 'material_jornada') await materiaisJornada.processarCompraMaterialJornada(stripe, session);
       break;
     }
     case 'charge.refunded': {
       await processarReembolsoCurso(event.data.object);
+      await materiaisJornada.processarReembolsoMaterialJornada(event.data.object);
       break;
     }
   }
@@ -4594,4 +4599,18 @@ exports.excluirConta = onCall(OPCOES_CHECKOUT, async (request) => {
 
   console.log('[excluirConta] conta excluída', uid);
   return { ok: true };
+});
+
+// ---- Materiais das jornadas (PDF e áudio, gratuitos ou pagos) ---------------
+// Código em functions/materiaisJornada.js. Só as callables são exportadas; o
+// processamento da compra é chamado pelo stripeWebhook (tipo 'material_jornada').
+const materiaisJornada = require('./materiaisJornada')({
+  db, admin, onCall, HttpsError,
+  OPCOES_CHECKOUT, stripeDe, getOrCreateCustomer, comErroPagamento,
+  opcoesCheckoutStudio, criarSessaoCheckout, TEXTO_ACEITE_TERMOS, SITE_URL,
+  idValido, urlRetornoCurso, enviarPush, ADMIN_EMAILS: ADMIN_EMAILS_BENEFICIOS,
+});
+Object.assign(exports, {
+  criarCheckoutMaterialJornada: materiaisJornada.criarCheckoutMaterialJornada,
+  urlMaterialJornada: materiaisJornada.urlMaterialJornada,
 });

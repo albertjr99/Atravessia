@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, StatusBar, Alert, Image,
+  StyleSheet, StatusBar, Image,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -15,10 +15,10 @@ import {
 
 const ilustracao = require('../../../assets/images/jornadas_caminho.png');
 
-const PLANO_LABEL = { 0: 'Perceber', 1: 'Acolher', 2: 'Compreender', 3: 'Evoluir' };
+export const PLANO_LABEL = { 0: 'Perceber', 1: 'Acolher', 2: 'Compreender', 3: 'Evoluir' };
 // Cores dos planos (Perceber = sálvia, Acolher = lilás, Compreender = névoa,
 // Evoluir = pêssego): [fundo, tinta]. Função para acompanhar o tema.
-const corPlano = (n) => {
+export const corPlano = (n) => {
   const e = colors.escuro;
   return ({
     0: { fundo: colors.sageFundo, tinta: e ? '#9FD0B0' : '#3F7A5E' },
@@ -30,7 +30,7 @@ const corPlano = (n) => {
 const PLANO_TEXTO = { perceber: 0, gratis: 0, acolher: 1, compreender: 2, evoluir: 3 };
 
 // O plano pode vir como número (app) ou texto (painel web, ex.: 'acolher').
-function planoNumero(p) {
+export function planoNumero(p) {
   if (typeof p === 'number') return p;
   const n = Number(p);
   if (p !== '' && p != null && Number.isFinite(n)) return n;
@@ -39,8 +39,7 @@ function planoNumero(p) {
 
 export default function JornadasScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const { temAcesso, jornadasAdmin, travessiaItens, usuario } = useApp();
-  const meuPlano = PLANO_LABEL[usuario?.plano] || 'Perceber';
+  const { temAcesso, jornadasAdmin, travessiaItens } = useApp();
 
   // Vídeo de apresentação: abre sozinho na primeira visita.
   const { video, abrirAutomatico, marcarVisto } = useVideoApresentacao('jornadas');
@@ -107,14 +106,10 @@ export default function JornadasScreen({ navigation }) {
                   key={j.id}
                   style={[styles.jornadaCard, !acesso && styles.cardBloqueado]}
                   onPress={() => {
-                    if (!acesso) {
-                      Alert.alert(j.titulo, `Esta jornada faz parte do plano ${PLANO_LABEL[planoJornada]}. Seu plano atual é o ${meuPlano}.`, [
-                        { text: 'Agora não', style: 'cancel' },
-                        { text: 'Ver planos', onPress: () => navigation.navigate('Planos') },
-                      ]);
-                      return;
-                    }
-                    Alert.alert(j.titulo, j.descricao || 'Jornada em breve.');
+                    // A jornada abre sempre: os materiais (PDF e áudio) têm
+                    // regra própria (gratuitos ou comprados à parte) e, sem o
+                    // plano, a página mostra o convite para conhecer os planos.
+                    navigation.navigate('JornadaDetalhe', { jornadaId: j.id });
                   }}
                   activeOpacity={0.85}
                 >

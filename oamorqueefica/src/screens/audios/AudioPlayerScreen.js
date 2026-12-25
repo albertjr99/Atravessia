@@ -23,6 +23,9 @@ function fmt(ms) {
 export default function AudioPlayerScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const { audio } = route.params;
+  // Material de jornada (gratuito ou comprado): sem limite diário, sem plano
+  // e sem favoritar (o link do arquivo pago é temporário).
+  const ehMaterialJornada = route.params?.materialJornada === true;
   const {
     liberarConteudo, jaLiberado,
     isFavorito, adicionarFavorito, removerFavorito, temAcesso,
@@ -30,9 +33,9 @@ export default function AudioPlayerScreen({ route, navigation }) {
   const grupo = audio.categoria === 'acolhimento' ? 'acolhimento' : 'complementar';
 
   // Plano gratuito: o conteúdo é visível, mas não reproduz nem pode ser salvo.
-  const planoNecessario = audio.plano ?? 1;
-  const temAcessoAoAudio = temAcesso(planoNecessario);
-  const favoritado = temAcessoAoAudio && isFavorito(audio.id);
+  const planoNecessario = ehMaterialJornada ? 0 : (audio.plano ?? 1);
+  const temAcessoAoAudio = ehMaterialJornada || temAcesso(planoNecessario);
+  const favoritado = !ehMaterialJornada && temAcessoAoAudio && isFavorito(audio.id);
 
   const avisarPlano = () => {
     Alert.alert(
@@ -84,7 +87,7 @@ export default function AudioPlayerScreen({ route, navigation }) {
   const assegurarSom = async () => {
     if (somRef.current) return true;
     if (!temArquivoReal) return false;
-    const liberado = jaLiberado(audio.id) || liberarConteudo(audio.id, grupo);
+    const liberado = ehMaterialJornada || jaLiberado(audio.id) || liberarConteudo(audio.id, grupo);
     if (!liberado) {
       Alert.alert('Limite de hoje', 'Você já ouviu o conteúdo liberado para hoje neste grupo. Amanhã um novo estará disponível para você.');
       return false;
@@ -168,7 +171,7 @@ export default function AudioPlayerScreen({ route, navigation }) {
           <Ionicons name="chevron-back" size={22} color={colors.titulo} />
         </TouchableOpacity>
         <Text style={styles.topTitle}>{isVideo ? 'Vídeo' : 'Áudio'}</Text>
-        {temAcessoAoAudio ? (
+        {temAcessoAoAudio && !ehMaterialJornada ? (
           <TouchableOpacity
             onPress={toggleFavorito}
             style={styles.backBtn}
@@ -300,7 +303,7 @@ export default function AudioPlayerScreen({ route, navigation }) {
             </Text>
             <Ionicons name="chevron-forward" size={16} color={colors.lilasTexto} />
           </TouchableOpacity>
-        ) : (
+        ) : ehMaterialJornada ? null : (
         <>
         {/* Favoritar — salva o áudio na aba Conteúdos */}
         <TouchableOpacity

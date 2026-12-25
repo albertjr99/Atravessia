@@ -14,6 +14,7 @@ import { est, corPlano, BotaoAdmin, AcoesItem } from './adminEstilo';
 import { confirmar } from '../../utils/confirm';
 import AdminLayout from './AdminLayout';
 import AdminSubTabs from './AdminSubTabs';
+import AdminMateriaisJornada from './AdminMateriaisJornada';
 
 const PLANOS = [
   { id: 0, label: 'Grátis (Perceber)' },
@@ -37,6 +38,8 @@ export default function AdminJornadasScreen({ navigation }) {
   const [jornadas, setJornadas] = useState([]);
   const [form, setForm] = useState(null); // null = hidden, object = editing
   const [salvando, setSalvando] = useState(false);
+  // Jornada cujos materiais (PDF e áudio) estão sendo gerenciados.
+  const [materiaisDe, setMateriaisDe] = useState(null);
 
   useEffect(() => {
     const ref = query(collection(db, 'jornadas'), orderBy('ordem', 'asc'));
@@ -85,9 +88,17 @@ export default function AdminJornadasScreen({ navigation }) {
     <AdminLayout navigation={navigation} currentScreen="AdminJornadas">
       <AdminSubTabs grupo="jornada" atual="AdminJornadas" />
       <ScrollView ref={rolagem} showsVerticalScrollIndicator={false} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+        {materiaisDe && jornadas.some(j => j.id === materiaisDe) ? (
+          <AdminMateriaisJornada
+            key={materiaisDe}
+            jornada={jornadas.find(j => j.id === materiaisDe)}
+            rolagem={rolagem}
+            onVoltar={() => { setMateriaisDe(null); setTimeout(() => rolagem.current?.scrollTo({ y: 0, animated: false }), 30); }}
+          />
+        ) : (<>
         <Text style={s.sobre}>Jornada</Text>
         <Text style={s.pageTitle}>Jornadas</Text>
-        <Text style={s.pageSub}>Crie programas e trilhas de conteúdo, definindo plano de acesso e ordem de exibição.</Text>
+        <Text style={s.pageSub}>Crie programas e trilhas de conteúdo, definindo plano de acesso e ordem de exibição. Em cada jornada, toque em "Materiais" para incluir PDFs e áudios, gratuitos ou pagos.</Text>
 
         {/* ── Formulário ── */}
         {form && (
@@ -158,7 +169,19 @@ export default function AdminJornadasScreen({ navigation }) {
                   <Text style={[s.tag, j.ativa ? s.tagAtiva : s.tagInativa]}>{j.ativa ? 'Ativa' : 'Inativa'}</Text>
                   <Text style={s.tag}>Ordem: {j.ordem ?? 0}</Text>
                 </View>
-                <AcoesItem onEditar={() => editar(j)} onApagar={() => remover(j.id)} rotuloApagar="Apagar jornada" />
+                <AcoesItem
+                  onEditar={() => editar(j)}
+                  onApagar={() => remover(j.id)}
+                  rotuloApagar="Apagar jornada"
+                  extra={(
+                    <TouchableOpacity style={s.materiaisBtn} activeOpacity={0.8}
+                      onPress={() => { setForm(null); setMateriaisDe(j.id); setTimeout(() => rolagem.current?.scrollTo({ y: 0, animated: false }), 30); }}
+                      accessibilityRole="button" accessibilityLabel={`Materiais da jornada ${j.titulo}`}>
+                      <Ionicons name="documents-outline" size={16} color={colors.lilasTexto} />
+                      <Text style={s.materiaisTxt}>Materiais</Text>
+                    </TouchableOpacity>
+                  )}
+                />
               </View>
               <View style={s.actions}>
                 <Switch value={!!j.ativa} onValueChange={() => toggleAtiva(j)} trackColor={{ true: colors.lav4 }} style={{ transform: [{ scaleX: 0.8 }, { scaleY: 0.8 }] }} />
@@ -167,6 +190,7 @@ export default function AdminJornadasScreen({ navigation }) {
           );
         })}
         </View>}
+        </>)}
         <View style={{ height: 40 }} />
       </ScrollView>
     </AdminLayout>
@@ -206,4 +230,6 @@ const s = criarEstilos(() => ({
   tagInativa: { backgroundColor: colors.roseFundo, color: colors.roseTexto },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   actionBtn: { padding: 6 },
+  materiaisBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 10 },
+  materiaisTxt: { fontFamily: fonts.bodySemi, fontSize: 13.5, color: colors.lilasTexto },
 }), { escalar: false });

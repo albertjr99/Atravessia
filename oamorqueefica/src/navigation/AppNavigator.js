@@ -58,6 +58,7 @@ import MinhasIndicacoesImoveisScreen from '../screens/imoveis/MinhasIndicacoesIm
 import AdminImobiliariasScreen from '../screens/admin/AdminImobiliariasScreen';
 import FavoritosScreen from '../screens/favoritos/FavoritosScreen';
 import JornadasScreen from '../screens/jornadas/JornadasScreen';
+import JornadaDetalheScreen from '../screens/jornadas/JornadaDetalheScreen';
 import OnboardingScreen from '../screens/onboarding/OnboardingScreen';
 import ConteudoScreen from '../screens/conteudos/ConteudoScreen';
 import LembreteScreen from '../screens/perfil/LembreteScreen';
@@ -127,6 +128,7 @@ function MainStack({ rotaInicial = 'MainTabs' }) {
       <Stack.Screen name="MinhasIndicacoesImoveis" component={MinhasIndicacoesImoveisScreen} />
       <Stack.Screen name="Favoritos" component={FavoritosScreen} />
       <Stack.Screen name="Jornadas" component={JornadasScreen} />
+      <Stack.Screen name="JornadaDetalhe" component={JornadaDetalheScreen} />
       <Stack.Screen name="Conteudo" component={ConteudoScreen} />
       <Stack.Screen name="Lembrete" component={LembreteScreen} />
       <Stack.Screen name="Produtos" component={ProdutosScreen} />
