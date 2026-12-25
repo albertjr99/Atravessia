@@ -3,7 +3,12 @@ import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, updateDoc,
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, functions } from './firebase';
 import Recolhivel from './Recolhivel';
-import { IconCopy, IconEyeOff as IconLock, IconPlus, IconTrash, IconVideo, IconWhatsapp, IconRefresh, IconDoc, IconCheck } from './Icons';
+import SeletorOpcoes from './SeletorOpcoes';
+import { IconCopy, IconEyeOff as IconLock, IconPlus, IconTrash, IconVideo, IconWhatsapp, IconRefresh, IconDoc, IconCheck, IconGift, IconTag, IconHeart } from './Icons';
+import {
+  MAX_GRUPO, reais, modalidadesDe, idModalidade, descricaoAtendimento, ehPago, textoCobranca, valorEmReais,
+  STATUS_PAGAMENTO, statusPagamento, resumoRecebido,
+} from './atendimentosUtil';
 import './atendimentos.css';
 
 // Atendimentos online (psicologia): agenda, convites por pessoa, sala de vídeo
@@ -16,7 +21,6 @@ const TOLERANCIA_MIN = 30;
 
 const ms = (t) => t?.toMillis?.() || 0;
 const dataHora = (v) => new Date(v).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-const reais = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const paraInputData = (v) => {
   const d = new Date(v - new Date(v).getTimezoneOffset() * 60000);
   return d.toISOString().slice(0, 16);
@@ -24,9 +28,35 @@ const paraInputData = (v) => {
 export const linkDoConvite = (token) => `${window.location.origin}/atendimento.html?c=${token}`;
 export function textoWhatsApp(p, a, link) {
   const primeiro = String(p.nome || '').split(' ')[0];
-  return `Olá, ${primeiro}! Este é o link do seu atendimento online com ${a.profissionalNome || 'a sua psicóloga'}, `
+  const pagamento = ehPago(a) ? ` O valor é ${reais(a.valorCentavos)}: pelo link você também confirma sua presença com o pagamento.` : '';
+  return `Olá, ${primeiro}! Este é o link da sua sessão online de ${descricaoAtendimento(a)} com ${a.profissionalNome || 'a sua psicóloga'}, `
     + `${dataHora(ms(a.inicio))}:\n${link}\n\nPelo link você cria seu acesso ao Atravessia (é rápido), testa a câmera e o microfone `
-    + `e entra na sala no horário. O link é pessoal: por favor, não compartilhe. 💜`;
+    + `e entra na sala no horário.${pagamento} O link é pessoal: por favor, não compartilhe. 💜`;
+}
+const COBRANCAS = [{ id: 'gratuito', label: 'Gratuito', icone: <IconGift size={15} /> }, { id: 'pago', label: 'Pago', icone: <IconTag size={15} /> }];
+
+// Modalidade + cobrança (formulário de criar e de editar).
+function CamposModalidadeCobranca({ modalidades, modalidade, setModalidade, cobranca, setCobranca, valor, setValor }) {
+  return (
+    <>
+      <div className="field-group">
+        <label>Modalidade</label>
+        <SeletorOpcoes titulo="Modalidade" opcoes={modalidades.map(m => ({ id: m.id, label: m.nome }))} valor={modalidade} onChange={setModalidade} />
+      </div>
+      <div className="field-group">
+        <label>Cobrança</label>
+        <SeletorOpcoes titulo="Cobrança" opcoes={COBRANCAS} valor={cobranca} onChange={setCobranca} />
+        {cobranca !== 'pago' && <span className="field-hint">Sem cobrança: quem aceitar o convite entra direto na sala no horário.</span>}
+      </div>
+      {cobranca === 'pago' && (
+        <div className="field-group">
+          <label>Valor por pessoa (R$)</label>
+          <input inputMode="decimal" value={valor} onChange={e => setValor(e.target.value)} placeholder="Ex.: 150" style={{ maxWidth: 220 }} />
+          <span className="field-hint">Cada pessoa paga pelo próprio link (pagamento seguro pela Stripe) e só entra na sala depois de pagar. No cartão, você pode marcar “pago por fora” ou “isento”.</span>
+        </div>
+      )}
+    </>
+  );
 }
 
 const STATUS_PESSOA = {
@@ -68,7 +98,8 @@ export default function Atendimentos({ showToast }) {
       <div className="screen-header">
         <h1 className="screen-title">Atendimentos</h1>
         <p className="screen-sub">
-          Atendimento psicológico online, individual ou em grupo. Crie a sessão, envie o link pessoal de cada pessoa e entre na sala como anfitriã.
+          Atendimento online (terapia, constelação familiar e outras modalidades), individual ou em grupo de até {MAX_GRUPO} pessoas, gratuito ou pago.
+          Crie a sessão, envie o link pessoal de cada pessoa e entre na sala como anfitriã.
           Quem aceita o convite vira usuária do Atravessia, com cortesia enquanto estiver em acompanhamento.
         </p>
       </div>
@@ -87,22 +118,22 @@ export default function Atendimentos({ showToast }) {
         )
       )}
 
-      <Recolhivel titulo="Novo atendimento" subtitulo="Individual ou em grupo, com link para cada pessoa" icone={<IconPlus size={18} />}>
-        <FormNovo showToast={showToast} />
+      <Recolhivel titulo="Novo atendimento" subtitulo={`Terapia ou constelação · individual ou em grupo (até ${MAX_GRUPO} pessoas) · gratuito ou pago`} icone={<IconPlus size={18} />}>
+        <FormNovo showToast={showToast} modalidades={modalidadesDe(config)} />
       </Recolhivel>
 
       <h2 className="at-adm-secao">Próximos</h2>
       {lista === null ? <p className="field-hint">Carregando…</p>
         : proximos.length === 0 ? <div className="card at-adm-vazio">Nenhum atendimento agendado. Crie um em “Novo atendimento”.</div>
-          : proximos.map(a => <CartaoAtendimento key={a.id} a={a} priv={privados[a.id]} agora={agora} showToast={showToast} />)}
+          : proximos.map(a => <CartaoAtendimento key={a.id} a={a} priv={privados[a.id]} agora={agora} showToast={showToast} modalidades={modalidadesDe(config)} />)}
 
       {passados.length > 0 && (
         <Recolhivel titulo={`Passados e cancelados (${passados.length})`} subtitulo="Histórico e anotações" icone={<IconDoc size={18} />}>
-          {passados.map(a => <CartaoAtendimento key={a.id} a={a} priv={privados[a.id]} agora={agora} showToast={showToast} passado />)}
+          {passados.map(a => <CartaoAtendimento key={a.id} a={a} priv={privados[a.id]} agora={agora} showToast={showToast} modalidades={modalidadesDe(config)} passado />)}
         </Recolhivel>
       )}
 
-      <Recolhivel titulo="Configurações" subtitulo="Serviço de vídeo, benefício e CRP" icone={<IconVideo size={18} />}>
+      <Recolhivel titulo="Configurações" subtitulo="Serviço de vídeo, modalidades, benefício e CRP" icone={<IconVideo size={18} />}>
         {config && <Configuracoes inicial={config} status={status} onSalvo={carregarStatus} showToast={showToast} />}
       </Recolhivel>
 
@@ -112,7 +143,8 @@ export default function Atendimentos({ showToast }) {
           <li>Cada link é pessoal e de uso único: depois que a pessoa aceita, ele só funciona na conta dela.</li>
           <li>As anotações privadas ficam visíveis só para você (nem as outras administradoras leem). Registre o essencial; o prontuário completo pode seguir no seu sistema de costume.</li>
           <li>Não grave sessões. Gravação só com consentimento expresso e por escrito de todas as pessoas.</li>
-          <li>No grupo, as participantes não veem nomes nem e-mails umas das outras fora da sala.</li>
+          <li>No grupo, as participantes não veem nomes nem e-mails umas das outras fora da sala, nem quem pagou.</li>
+          <li>Atendimento pago: o pagamento é feito pela Stripe e aparece aqui em segundos. Reembolsos são feitos no painel da Stripe.</li>
         </ul>
       </Recolhivel>
     </div>
@@ -120,14 +152,15 @@ export default function Atendimentos({ showToast }) {
 }
 
 // ---- Novo atendimento --------------------------------------------------------
-function FormNovo({ showToast }) {
+function FormNovo({ showToast, modalidades }) {
   const vazio = { nome: '', email: '' };
   const [tipo, setTipo] = useState('individual');
+  const [modalidade, setModalidade] = useState(modalidades[0]?.id);
+  const [cobranca, setCobranca] = useState('gratuito');
   const [titulo, setTitulo] = useState('');
   const [inicio, setInicio] = useState('');
   const [duracao, setDuracao] = useState('50');
   const [valor, setValor] = useState('');
-  const [pago, setPago] = useState(false);
   const [pessoas, setPessoas] = useState([{ ...vazio }]);
   const [salvando, setSalvando] = useState(false);
   const [criados, setCriados] = useState(null);
@@ -139,14 +172,15 @@ function FormNovo({ showToast }) {
     if (!inicio) { showToast('Escolha a data e o horário.', 'error'); return; }
     const lista = pessoas.filter(p => p.nome.trim());
     if (!lista.length) { showToast('Adicione o nome de pelo menos uma pessoa.', 'error'); return; }
+    if (cobranca === 'pago' && !(valorEmReais(valor) >= 1)) { showToast('Informe o valor por pessoa (a partir de R$ 1,00) ou escolha “Gratuito”.', 'error'); return; }
     setSalvando(true);
     try {
       const r = await chamar('criarAtendimento', {
-        tipo, titulo, inicio: new Date(inicio).getTime(), duracaoMin: Number(duracao),
-        participantes: lista, valor: valor ? Number(String(valor).replace(',', '.')) : null, pago,
+        tipo, modalidade, cobranca, titulo, inicio: new Date(inicio).getTime(), duracaoMin: Number(duracao),
+        participantes: lista, valor: cobranca === 'pago' ? valorEmReais(valor) : null,
       });
       setCriados(r.convites);
-      setTitulo(''); setInicio(''); setValor(''); setPago(false); setPessoas([{ ...vazio }]);
+      setTitulo(''); setInicio(''); setValor(''); setCobranca('gratuito'); setPessoas([{ ...vazio }]);
       showToast(r.modoTeste ? 'Atendimento criado (modo de teste). Envie os links abaixo.' : 'Atendimento criado. Envie os links abaixo.');
     } catch (e) { showToast(e?.message || 'Não foi possível criar.', 'error'); }
     setSalvando(false);
@@ -159,6 +193,13 @@ function FormNovo({ showToast }) {
           <button key={id} type="button" role="tab" aria-selected={tipo === id} className={tipo === id ? 'sel' : ''} onClick={() => trocarTipo(id)}>{nome}</button>
         ))}
       </div>
+      <p className="field-hint" style={{ marginTop: -8 }}>
+        {tipo === 'grupo'
+          ? `Em grupo: até ${MAX_GRUPO} pessoas, cada uma com o próprio link. Ninguém vê o e-mail das outras.`
+          : `Uma pessoa. Para reunir até ${MAX_GRUPO} pessoas, escolha “Em grupo”.`}
+      </p>
+      <CamposModalidadeCobranca modalidades={modalidades} modalidade={modalidade} setModalidade={setModalidade}
+        cobranca={cobranca} setCobranca={setCobranca} valor={valor} setValor={setValor} />
       <div className="field-group">
         <label>Título (aparece para a pessoa)</label>
         <input value={titulo} onChange={e => setTitulo(e.target.value)} placeholder={tipo === 'grupo' ? 'Ex.: Grupo de apoio ao luto' : 'Ex.: Sessão de acompanhamento'} maxLength={120} />
@@ -176,17 +217,8 @@ function FormNovo({ showToast }) {
           </select>
         </div>
       </div>
-      <div className="at-adm-linha">
-        <div className="field-group" style={{ flex: '1 1 160px' }}>
-          <label>Valor (opcional, R$)</label>
-          <input inputMode="decimal" value={valor} onChange={e => setValor(e.target.value)} placeholder="Ex.: 180" />
-        </div>
-        <label className="at-adm-check" style={{ flex: '1 1 160px' }}>
-          <input type="checkbox" checked={pago} onChange={e => setPago(e.target.checked)} /> Já está pago
-        </label>
-      </div>
 
-      <label className="at-adm-rotulo">{tipo === 'grupo' ? 'Participantes' : 'Pessoa atendida'}</label>
+      <label className="at-adm-rotulo">{tipo === 'grupo' ? `Participantes (${pessoas.length} de até ${MAX_GRUPO})` : 'Pessoa atendida'}</label>
       {pessoas.map((p, i) => (
         <div key={i} className="at-adm-linha at-adm-pessoa">
           <input value={p.nome} onChange={e => setPessoa(i, 'nome', e.target.value)} placeholder="Nome" aria-label="Nome" />
@@ -196,7 +228,7 @@ function FormNovo({ showToast }) {
           )}
         </div>
       ))}
-      {tipo === 'grupo' && pessoas.length < 12 && (
+      {tipo === 'grupo' && pessoas.length < MAX_GRUPO && (
         <button type="button" className="btn-secondary" onClick={() => setPessoas(ps => [...ps, { ...vazio }])}><IconPlus size={16} /> Adicionar pessoa</button>
       )}
       <p className="field-hint" style={{ marginTop: 10 }}>Com o e-mail, o cadastro no link já vem preenchido. Cada pessoa recebe um link próprio.</p>
@@ -224,9 +256,11 @@ async function copiar(texto, showToast) {
 }
 
 // ---- Cartão de um atendimento -----------------------------------------------
-function CartaoAtendimento({ a, priv, agora, showToast, passado }) {
+function CartaoAtendimento({ a, priv, agora, showToast, passado, modalidades }) {
   const [ocupado, setOcupado] = useState('');
   const pessoas = (priv?.participantes || []).filter(p => p.status !== 'removido');
+  const recebido = resumoRecebido(priv);
+  const pago = ehPago(a);
   const inicio = ms(a.inicio);
   const fim = ms(a.fim);
   const salaAberta = a.status === 'agendado' && agora >= inicio - LIBERA_PROF_MIN * 60000 && agora <= fim + TOLERANCIA_MIN * 60000;
@@ -255,12 +289,20 @@ function CartaoAtendimento({ a, priv, agora, showToast, passado }) {
           <div className="at-adm-quando">{dataHora(inicio)} · {a.duracaoMin} min</div>
           <h3 className="at-adm-titulo">{a.titulo}</h3>
           <div className="at-adm-etiquetas">
-            <span className="badge badge-acolher">{a.tipo === 'grupo' ? `Grupo · ${a.totalParticipantes || pessoas.length}` : 'Individual'}</span>
+            <span className="badge badge-acolher">{descricaoAtendimento(a)}</span>
+            {a.tipo === 'grupo' && <span className="badge badge-inactive">{pessoas.length} de até {MAX_GRUPO}</span>}
+            {textoCobranca(a) && <span className={`badge ${pago ? 'badge-cortesia' : 'badge-perceber'}`}>{textoCobranca(a)}</span>}
             {a.status === 'cancelado' && <span className="badge badge-inactive">Cancelado</span>}
             {a.status === 'concluido' && <span className="badge badge-perceber">Concluído</span>}
             {a.provedor !== 'daily' && <span className="badge badge-cortesia">Teste (Jitsi)</span>}
-            {a.valorCentavos != null && <span className={`badge ${a.pago ? 'badge-perceber' : 'badge-cortesia'}`}>{reais(a.valorCentavos)} · {a.pago ? 'pago' : 'a receber'}</span>}
+            {!a.cobranca && a.valorCentavos != null && <span className={`badge ${a.pago ? 'badge-perceber' : 'badge-cortesia'}`}>{reais(a.valorCentavos)} · {a.pago ? 'pago' : 'a receber'}</span>}
           </div>
+          {(pago || recebido.totalCentavos > 0) && (
+            <div className="field-hint" style={{ marginTop: 6 }}>
+              Recebido: <strong>{reais(recebido.totalCentavos)}</strong> · {recebido.pagos} de {recebido.pessoas} pagaram
+              {recebido.isentos ? ` · ${recebido.isentos} isenta(s)` : ''}
+            </div>
+          )}
         </div>
         {!passado && a.status === 'agendado' && (
           <button type="button" className="btn-primary" onClick={entrar} disabled={!salaAberta || !!ocupado}
@@ -280,6 +322,7 @@ function CartaoAtendimento({ a, priv, agora, showToast, passado }) {
               <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                 <strong>{p.nome}</strong> <span className={`badge ${cls}`}>{rot}</span>
                 {p.email && <div className="field-hint">{p.email}</div>}
+                <PagamentoPessoa a={a} p={p} acao={acao} ocupado={ocupado} />
               </div>
               {!passado && a.status === 'agendado' && link && (
                 <div className="at-adm-acoes">
@@ -299,13 +342,13 @@ function CartaoAtendimento({ a, priv, agora, showToast, passado }) {
 
       {!passado && a.status === 'agendado' && (
         <>
-          {(a.tipo === 'grupo' || pessoas.length === 0) && (
-            <Recolhivel titulo="Adicionar pessoa" className="at-adm-sub">
+          {(a.tipo === 'grupo' || pessoas.length === 0) && pessoas.length < (a.tipo === 'grupo' ? MAX_GRUPO : 1) && (
+            <Recolhivel titulo="Adicionar pessoa" subtitulo={a.tipo === 'grupo' ? `${pessoas.length} de até ${MAX_GRUPO}` : undefined} className="at-adm-sub">
               <AdicionarPessoa id={a.id} acao={acao} />
             </Recolhivel>
           )}
-          <Recolhivel titulo="Editar horário, título e valor" className="at-adm-sub">
-            <EditarAtendimento a={a} acao={acao} />
+          <Recolhivel titulo="Editar horário, modalidade e cobrança" className="at-adm-sub">
+            <EditarAtendimento a={a} acao={acao} modalidades={modalidades} />
           </Recolhivel>
         </>
       )}
@@ -319,6 +362,42 @@ function CartaoAtendimento({ a, priv, agora, showToast, passado }) {
           {agora > inicio && <button type="button" className="btn-secondary" disabled={!!ocupado} onClick={() => mudarStatus('concluido', 'Marcar este atendimento como concluído?', 'Atendimento concluído.')}>Marcar como concluído</button>}
           <button type="button" className="btn-danger" disabled={!!ocupado} onClick={() => mudarStatus('cancelado', 'Cancelar este atendimento? Quem já aceitou recebe um aviso e os links deixam de abrir a sala.', 'Atendimento cancelado.')}>Cancelar atendimento</button>
         </div>
+      )}
+    </div>
+  );
+}
+
+// Situação de pagamento de uma pessoa e as marcações manuais da profissional.
+// Pagamento feito pela Stripe não é desfeito aqui (reembolso: painel da Stripe).
+function PagamentoPessoa({ a, p, acao, ocupado }) {
+  const st = statusPagamento(a, p);
+  if (st === 'gratuito' && !p.pagamento) return null;
+  const [rot, cls] = STATUS_PAGAMENTO[st];
+  const manual = p.pagamento?.origem === 'manual';
+  const marcar = (status, pergunta, ok) => {
+    if (window.confirm(pergunta)) acao('marcarPagamentoAtendimento', { id: a.id, participanteId: p.id, status }, ok);
+  };
+  return (
+    <div className="at-adm-acoes" style={{ marginTop: 6, alignItems: 'center' }}>
+      <span className={`badge ${cls}`}>{rot}{(st === 'pago' || st === 'pago_fora') ? ` · ${reais(p.pagamento?.valorCentavos || 0)}` : ''}</span>
+      {!!p.pagamentosDuplicados?.length && <span className="badge badge-inactive">Pagou em duplicidade: devolva pela Stripe</span>}
+      {a.cobranca === 'pago' && st === 'pendente' && (
+        <>
+          <button type="button" className="btn-ghost" disabled={!!ocupado}
+            onClick={() => marcar('pago_fora', `Marcar ${p.nome} como pago por fora (${reais(a.valorCentavos || 0)})? A sala fica liberada para esta pessoa.`, 'Marcado como pago por fora.')}>
+            <IconCheck size={14} /> Pago por fora
+          </button>
+          <button type="button" className="btn-ghost" disabled={!!ocupado}
+            onClick={() => marcar('isento', `Isentar ${p.nome} do pagamento? A sala fica liberada para esta pessoa.`, 'Pessoa isenta.')}>
+            <IconHeart size={14} /> Isentar
+          </button>
+        </>
+      )}
+      {a.cobranca === 'pago' && manual && (
+        <button type="button" className="btn-ghost" disabled={!!ocupado}
+          onClick={() => marcar('pendente', `Voltar ${p.nome} para “aguardando pagamento”?`, 'Marcação desfeita.')}>
+          <IconRefresh size={14} /> Desfazer
+        </button>
       )}
     </div>
   );
@@ -339,17 +418,23 @@ function AdicionarPessoa({ id, acao }) {
   );
 }
 
-function EditarAtendimento({ a, acao }) {
+function EditarAtendimento({ a, acao, modalidades }) {
+  // A modalidade atual continua na lista mesmo se saiu das Configurações.
+  const opcoesModalidade = a.modalidade && !modalidades.some(m => m.id === a.modalidade)
+    ? [...modalidades, { id: a.modalidade, nome: a.modalidadeNome || a.modalidade }] : modalidades;
   const [titulo, setTitulo] = useState(a.titulo || '');
   const [inicio, setInicio] = useState(paraInputData(ms(a.inicio)));
   const [duracao, setDuracao] = useState(String(a.duracaoMin || 50));
-  const [valor, setValor] = useState(a.valorCentavos != null ? String(a.valorCentavos / 100) : '');
-  const [pago, setPago] = useState(!!a.pago);
+  const [modalidade, setModalidade] = useState(a.modalidade || opcoesModalidade[0]?.id);
+  const [cobranca, setCobranca] = useState(a.cobranca === 'pago' ? 'pago' : 'gratuito');
+  const [valor, setValor] = useState(a.valorCentavos != null ? String(a.valorCentavos / 100).replace('.', ',') : '');
   const salvar = () => {
+    if (cobranca === 'pago' && !(valorEmReais(valor) >= 1)) { window.alert('Informe o valor por pessoa (a partir de R$ 1,00) ou escolha “Gratuito”.'); return; }
     const novoInicio = new Date(inicio).getTime();
     const mudouHorario = novoInicio !== ms(a.inicio) || Number(duracao) !== a.duracaoMin;
     acao('atualizarAtendimento', {
-      id: a.id, titulo, pago, valor: valor ? Number(String(valor).replace(',', '.')) : null,
+      id: a.id, titulo, cobranca, valor: cobranca === 'pago' ? valorEmReais(valor) : null,
+      ...(modalidade && modalidade !== a.modalidade ? { modalidade } : {}),
       ...(mudouHorario ? { inicio: novoInicio, duracaoMin: Number(duracao) } : {}),
     }, mudouHorario ? 'Atendimento atualizado. Quem já aceitou recebe o novo horário.' : 'Atendimento atualizado.');
   };
@@ -360,10 +445,8 @@ function EditarAtendimento({ a, acao }) {
         <div className="field-group" style={{ flex: '2 1 220px' }}><label>Data e horário</label><input type="datetime-local" value={inicio} onChange={e => setInicio(e.target.value)} /></div>
         <div className="field-group" style={{ flex: '1 1 120px' }}><label>Duração (min)</label><input inputMode="numeric" value={duracao} onChange={e => setDuracao(e.target.value)} /></div>
       </div>
-      <div className="at-adm-linha">
-        <div className="field-group" style={{ flex: '1 1 160px' }}><label>Valor (R$)</label><input inputMode="decimal" value={valor} onChange={e => setValor(e.target.value)} /></div>
-        <label className="at-adm-check" style={{ flex: '1 1 160px' }}><input type="checkbox" checked={pago} onChange={e => setPago(e.target.checked)} /> Pago</label>
-      </div>
+      <CamposModalidadeCobranca modalidades={opcoesModalidade} modalidade={modalidade} setModalidade={setModalidade}
+        cobranca={cobranca} setCobranca={setCobranca} valor={valor} setValor={setValor} />
       <button type="button" className="btn-primary" onClick={salvar}><IconCheck size={15} /> Salvar</button>
     </div>
   );
@@ -410,13 +493,25 @@ function Configuracoes({ inicial, status, onSalvo, showToast }) {
     nomeProfissional: inicial.nomeProfissional || '',
   });
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const [modalidades, setModalidades] = useState(modalidadesDe(inicial));
+  const [novaModalidade, setNovaModalidade] = useState('');
+  const addModalidade = () => {
+    const nome = novaModalidade.trim().slice(0, 60);
+    const id = idModalidade(nome);
+    if (!id) return;
+    if (modalidades.some(m => m.id === id)) { showToast('Esta modalidade já está na lista.', 'error'); return; }
+    setModalidades(l => [...l, { id, nome }]);
+    setNovaModalidade('');
+  };
   const salvar = async () => {
     const dias = Number(f.beneficioDias);
     if (!Number.isFinite(dias) || dias < 0 || dias > 365) { showToast('O benefício vai de 0 a 365 dias.', 'error'); return; }
+    if (!modalidades.length) { showToast('Mantenha pelo menos uma modalidade.', 'error'); return; }
     try {
       await setDoc(doc(db, 'configuracoes', 'atendimentos'), {
         provedor: f.provedor, ativo: f.ativo, salaDeEspera: f.salaDeEspera, beneficioDias: Math.round(dias),
         permitirChat: f.permitirChat, telaPacientes: f.telaPacientes,
+        modalidades: modalidades.map(m => ({ id: m.id, nome: m.nome.trim() || m.id })),
         crp: f.crp.trim(), nomeProfissional: f.nomeProfissional.trim(), atualizadoEm: serverTimestamp(),
       }, { merge: true });
       showToast('Configurações salvas.');
@@ -454,6 +549,24 @@ function Configuracoes({ inicial, status, onSalvo, showToast }) {
       <div className="field-group">
         <label>Nome profissional (aparece no convite)</label>
         <input value={f.nomeProfissional} onChange={e => set('nomeProfissional', e.target.value)} placeholder="Ex.: Carla Zambi · Psicóloga" />
+      </div>
+      <div className="field-group">
+        <label>Modalidades (tipos de sessão)</label>
+        <span className="field-hint">Aparecem ao criar o atendimento, no convite, nos lembretes e no app da pessoa. Renomear ou remover não muda atendimentos já criados.</span>
+        {modalidades.map((m, i) => (
+          <div key={m.id} className="at-adm-linha at-adm-pessoa" style={{ marginTop: 8 }}>
+            <input value={m.nome} maxLength={60} aria-label={`Nome da modalidade ${i + 1}`}
+              onChange={e => setModalidades(l => l.map((x, j) => (j === i ? { ...x, nome: e.target.value } : x)))} />
+            {modalidades.length > 1 && (
+              <button type="button" className="btn-ghost" onClick={() => setModalidades(l => l.filter((_, j) => j !== i))} aria-label={`Remover ${m.nome}`}><IconTrash size={15} /></button>
+            )}
+          </div>
+        ))}
+        <div className="at-adm-linha at-adm-pessoa" style={{ marginTop: 8 }}>
+          <input value={novaModalidade} onChange={e => setNovaModalidade(e.target.value)} maxLength={60} placeholder="Nova modalidade (ex.: Orientação parental)"
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addModalidade(); } }} />
+          <button type="button" className="btn-secondary" onClick={addModalidade} disabled={!novaModalidade.trim()}><IconPlus size={15} /> Adicionar</button>
+        </div>
       </div>
       <button type="button" className="btn-primary" onClick={salvar}><IconCheck size={15} /> Salvar configurações</button>
     </div>
@@ -499,7 +612,7 @@ export function ProximaSessao({ irPara }) {
         <div style={{ minWidth: 0 }}>
           <div className="at-adm-quando">{quando} · {a.duracaoMin} min</div>
           <h3 className="at-adm-titulo">{a.titulo}</h3>
-          <span className="field-hint">{a.tipo === 'grupo' ? `Grupo · ${a.totalParticipantes || 0} pessoas` : 'Individual'}{a.provedor !== 'daily' ? ' · modo de teste' : ''}</span>
+          <span className="field-hint">{descricaoAtendimento(a)}{a.tipo === 'grupo' ? ` · ${a.totalParticipantes || 0} pessoas` : ''}{textoCobranca(a) ? ` · ${textoCobranca(a)}` : ''}{a.provedor !== 'daily' ? ' · modo de teste' : ''}</span>
         </div>
         <div className="at-adm-acoes">
           {aberta

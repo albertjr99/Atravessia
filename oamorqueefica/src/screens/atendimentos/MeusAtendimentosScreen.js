@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StatusBar, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StatusBar, ActivityIndicator, Alert, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, spacing, radius, criarEstilos } from '../../theme';
@@ -8,7 +8,11 @@ import Recolhivel from '../../components/Recolhivel';
 import { useAuth } from '../../hooks/AuthContext';
 import {
   useMeusAtendimentos, separar, salaAberta, dataHora, ms, LIBERA_MIN, sessaoProxima, textoFalta,
+  descricaoAtendimento, ehPago, reais, useMeusPagamentos, pagarAtendimento,
 } from '../../utils/atendimentos';
+import { mensagemErroPagamento } from '../../utils/pagamento';
+
+const avisar = (titulo, msg) => (Platform.OS === 'web' ? window.alert(`${titulo}\n\n${msg}`) : Alert.alert(titulo, msg));
 
 // Atendimentos online da usuária (convites aceitos pelo link). Entrar na sala
 // abre a SalaAtendimento (WebView; na versão web, nova aba).
@@ -19,9 +23,37 @@ export default function MeusAtendimentosScreen({ navigation }) {
   const [agora, setAgora] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setAgora(Date.now()), 30000); return () => clearInterval(t); }, []);
   const { proximos, passados } = useMemo(() => separar(lista || [], agora), [lista, agora]);
+  const { pagamentos, recarregar } = useMeusPagamentos(proximos);
+  const [pagando, setPagando] = useState('');
+  const [aguardando, setAguardando] = useState({});
+
+  // Voltou da página de pagamento: confere a confirmação por alguns minutos
+  // (o Stripe avisa o servidor em segundos).
+  const aguardandoIds = Object.keys(aguardando).filter(id => aguardando[id] && pagamentos[id]?.status === 'pendente').join(',');
+  useEffect(() => {
+    if (!aguardandoIds) return undefined;
+    const inicio = Date.now();
+    const t = setInterval(() => { if (Date.now() - inicio > 5 * 60000) clearInterval(t); else recarregar(); }, 5000);
+    return () => clearInterval(t);
+  }, [aguardandoIds]);
+  useEffect(() => navigation.addListener?.('focus', recarregar), [navigation]);
+
+  const pagar = async (a) => {
+    setPagando(a.id);
+    try {
+      const r = await pagarAtendimento(a.id);
+      if (r.url) setAguardando(x => ({ ...x, [a.id]: true }));
+      recarregar();
+    } catch (e) {
+      avisar('Não foi possível abrir o pagamento', mensagemErroPagamento(e));
+    } finally { setPagando(''); }
+  };
 
   const cartao = (a, passado) => {
     const aberta = salaAberta(a, agora);
+    const pg = pagamentos[a.id];
+    const precisaPagar = !passado && a.status === 'agendado' && ehPago(a) && pg?.status === 'pendente';
+    const confirmado = ehPago(a) && ['pago', 'pago_fora', 'isento'].includes(pg?.status);
     return (
       <View key={a.id} style={[s.card, passado && s.cardPassado]}>
         <View style={s.cardTopo}>
@@ -29,11 +61,31 @@ export default function MeusAtendimentosScreen({ navigation }) {
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.quando}>{dataHora(ms(a.inicio))} · {a.duracaoMin} min</Text>
             <Text style={s.titulo}>{a.titulo}</Text>
+            <Text style={s.com}>{descricaoAtendimento(a)}{ehPago(a) ? ` · ${reais(a.valorCentavos)}` : ''}</Text>
             <Text style={s.com}>Com {a.profissionalNome}{a.crp ? ` · CRP ${a.crp}` : ''}</Text>
             {a.status === 'cancelado' && <Text style={s.cancelado}>Cancelado</Text>}
+            {confirmado && a.status !== 'cancelado' && (
+              <View style={s.selo}><Ionicons name="checkmark-circle" size={14} color={colors.sageFg} /><Text style={s.seloTxt}>Presença confirmada</Text></View>
+            )}
           </View>
         </View>
-        {!passado && a.status === 'agendado' && (
+        {precisaPagar && (
+          <>
+            <TouchableOpacity
+              style={[s.botao, !!pagando && s.botaoOff]} disabled={!!pagando} activeOpacity={0.85}
+              onPress={() => pagar(a)} accessibilityRole="button" accessibilityLabel="Pagar e confirmar presença"
+            >
+              <Ionicons name="card-outline" size={18} color="#FFFFFF" />
+              <Text style={s.botaoTxt}>{pagando === a.id ? 'Abrindo o pagamento…' : `Pagar e confirmar presença · ${reais(pg.valorCentavos || a.valorCentavos)}`}</Text>
+            </TouchableOpacity>
+            <Text style={s.dica}>
+              {aguardando[a.id]
+                ? 'Assim que o pagamento for confirmado, sua presença aparece aqui (leva alguns segundos).'
+                : 'Pagamento seguro pela Stripe. Depois dele, a sala fica liberada para você no horário.'}
+            </Text>
+          </>
+        )}
+        {!precisaPagar && !passado && a.status === 'agendado' && (
           <>
             <TouchableOpacity
               style={[s.botao, !aberta && s.botaoOff]} disabled={!aberta} activeOpacity={0.85}
@@ -107,7 +159,7 @@ export function CartaoProximaSessao({ navigation, estilo }) {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.quando}>{textoFalta(ms(a.inicio), agora)}</Text>
           <Text style={s.titulo} numberOfLines={1}>{a.titulo}</Text>
-          <Text style={s.com} numberOfLines={1}>Com {a.profissionalNome} · {dataHora(ms(a.inicio))}</Text>
+          <Text style={s.com} numberOfLines={1}>{descricaoAtendimento(a)} · com {a.profissionalNome}</Text>
         </View>
       </View>
       <TouchableOpacity
@@ -152,6 +204,8 @@ const s = criarEstilos(() => ({
   topTitle: { flex: 1, textAlign: 'center', fontFamily: fonts.serif, fontSize: 28, color: colors.titulo },
   scroll: { paddingHorizontal: spacing.lg },
   secao: { fontFamily: fonts.bodyBold, fontSize: 18, color: colors.titulo, marginTop: spacing.md, marginBottom: 10 },
+  selo: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  seloTxt: { fontFamily: fonts.bodyBold, fontSize: 12.5, color: colors.sageFg },
   aviso: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: colors.lav1, borderRadius: 16, padding: 14, marginTop: 8 },
   avisoTxt: { flex: 1, fontFamily: fonts.body, fontSize: 13.5, lineHeight: 20, color: colors.lilasTexto },
   card: {
