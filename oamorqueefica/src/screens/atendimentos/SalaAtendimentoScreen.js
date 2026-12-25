@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors, fonts, spacing, criarEstilos } from '../../theme';
-import { chamar } from '../../utils/atendimentos';
+import { chamar, reais, pagarAtendimento } from '../../utils/atendimentos';
+import { mensagemErroPagamento } from '../../utils/pagamento';
 
 // O WebView não existe na versão web do app: lá a sala abre em nova aba.
 const WebView = Platform.OS === 'web' ? null : require('react-native-webview').WebView;
@@ -37,7 +38,10 @@ function permitido(url, dominios) {
 export default function SalaAtendimentoScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const atendimentoId = route?.params?.atendimentoId;
-  const [etapa, setEtapa] = useState('carregando'); // carregando | explicar | negada | esperando | sala | web | erro | encerrada
+  const [etapa, setEtapa] = useState('carregando'); // carregando | explicar | negada | pagamento | esperando | sala | web | erro | encerrada
+  const [valorCentavos, setValorCentavos] = useState(0);
+  const [pagando, setPagando] = useState(false);
+  const [voltouDoPagamento, setVoltouDoPagamento] = useState(false);
   const [sala, setSala] = useState(null);
   const [erro, setErro] = useState('');
   const [liberaEm, setLiberaEm] = useState(0);
@@ -88,6 +92,13 @@ export default function SalaAtendimentoScreen({ navigation, route }) {
         setEtapa('esperando');
         return;
       }
+      // Atendimento pago e ainda sem pagamento: mostra "Pagar e confirmar presença".
+      if (d?.motivo === 'pagamento') {
+        setValorCentavos(d.valorCentavos || 0);
+        setErro(e?.message || '');
+        setEtapa('pagamento');
+        return;
+      }
       setErro(e?.message || 'Não foi possível abrir a sala agora.');
       setEtapa('erro');
     }
@@ -99,6 +110,36 @@ export default function SalaAtendimentoScreen({ navigation, route }) {
   }, [entrar]);
 
   useEffect(() => { iniciar(); }, [iniciar]);
+
+  // iOS: pagamento externo permitido para sessões ao vivo de pessoa para pessoa
+  // (App Store Review Guideline 3.1.3(d)); ver pagarAtendimento.
+  const pagar = async () => {
+    setPagando(true);
+    try {
+      const r = await pagarAtendimento(atendimentoId);
+      if (r.jaPago || r.gratuito) { entrar(); return; }
+      setVoltouDoPagamento(true);
+    } catch (e) {
+      Alert.alert('Não foi possível abrir o pagamento', mensagemErroPagamento(e));
+    } finally { setPagando(false); }
+  };
+
+  // Voltou do pagamento: tenta entrar de novo a cada 5 s por até 3 min (a
+  // confirmação do Stripe chega ao servidor em segundos).
+  useEffect(() => {
+    if (etapa !== 'pagamento' || !voltouDoPagamento) return undefined;
+    const inicio = Date.now();
+    const t = setInterval(async () => {
+      if (Date.now() - inicio > 3 * 60000) { clearInterval(t); return; }
+      try {
+        await chamar('statusPagamentoAtendimento', { atendimentoIds: [atendimentoId] }).then(r => {
+          const st = r?.pagamentos?.[atendimentoId]?.status;
+          if (st && st !== 'pendente') { clearInterval(t); entrar(); }
+        });
+      } catch { /* tenta de novo */ }
+    }, 5000);
+    return () => clearInterval(t);
+  }, [etapa, voltouDoPagamento, atendimentoId, entrar]);
 
   const permitirEEntrar = async () => {
     const ok = await pedirPermissoes();
@@ -179,6 +220,25 @@ export default function SalaAtendimentoScreen({ navigation, route }) {
             <Text style={s.botaoSecTxt}>Abrir configurações do aparelho</Text>
           </TouchableOpacity>
         )}
+      </View>
+    );
+  } else if (etapa === 'pagamento') {
+    corpo = (
+      <View style={s.centro}>
+        <Ionicons name="card-outline" size={44} color={colors.lav3} />
+        <Text style={s.tit}>Confirme sua presença</Text>
+        <Text style={s.msg}>
+          {voltouDoPagamento
+            ? 'Estamos aguardando a confirmação do pagamento. Assim que ela chegar, você entra na sala por aqui.'
+            : (erro || `Este atendimento tem o valor de ${reais(valorCentavos)} por pessoa. Com o pagamento, sua presença fica confirmada e a sala é liberada no horário.`)}
+        </Text>
+        <TouchableOpacity style={[s.botao, pagando && { opacity: 0.6 }]} onPress={pagar} disabled={pagando} accessibilityRole="button">
+          <Text style={s.botaoTxt}>{pagando ? 'Abrindo o pagamento…' : `Pagar e confirmar presença · ${reais(valorCentavos)}`}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={s.botaoSec} onPress={entrar} accessibilityRole="button">
+          <Text style={s.botaoSecTxt}>Já paguei, tentar entrar</Text>
+        </TouchableOpacity>
+        <Text style={s.nota}>Pagamento seguro pela Stripe.</Text>
       </View>
     );
   } else if (etapa === 'esperando') {
@@ -276,6 +336,7 @@ const s = criarEstilos(() => ({
   centroAbs: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1B1530' },
   tit: { fontFamily: fonts.bodyBold, fontSize: 20, color: '#FFFFFF', textAlign: 'center' },
   msg: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: '#EDE7FA', textAlign: 'center', maxWidth: 340 },
+  nota: { fontFamily: fonts.body, fontSize: 12.5, color: '#CFC6E6', textAlign: 'center' },
   alerta: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: '#F7C9D3', textAlign: 'center', maxWidth: 340 },
   botao: { minHeight: 48, paddingHorizontal: 24, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.lav4 },
   botaoTxt: { fontFamily: fonts.bodyBold, fontSize: 15, color: '#FFFFFF' },

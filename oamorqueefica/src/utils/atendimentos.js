@@ -3,6 +3,7 @@ import { Platform, Linking, Share } from 'react-native';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, functions } from '../services/firebase';
+import { abrirPagamento } from './pagamento';
 
 // Atendimentos online (docs/atendimentos/PLANO.md). Mesmos horários das
 // Cloud Functions: participante entra 10 min antes; a profissional, 30 min.
@@ -18,6 +19,74 @@ export const dataHora = (v) => new Date(v).toLocaleString('pt-BR', {
 });
 export const linkConvite = (token) => `${SITE_URL}/atendimento.html?c=${token}`;
 export const reais = (c) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
+export const MAX_GRUPO = 12;
+
+// Modalidade (tipo de sessão): lista editável em Atendimentos › Configurações
+// (configuracoes/atendimentos.modalidades). Sem lista, vale a padrão.
+export const MODALIDADES_PADRAO = [{ id: 'terapia', nome: 'Terapia' }, { id: 'constelacao', nome: 'Constelação familiar' }];
+export const modalidadesDe = (config) => {
+  const l = (config?.modalidades || []).filter(m => m?.id && m?.nome);
+  return l.length ? l : MODALIDADES_PADRAO;
+};
+export const idModalidade = (nome) => String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+export const nomeModalidade = (a) => a?.modalidadeNome || 'Terapia';
+// "Terapia individual" / "Constelação familiar em grupo"
+export const descricaoAtendimento = (a) => `${nomeModalidade(a)} ${a?.tipo === 'grupo' ? 'em grupo' : 'individual'}`;
+export const ehPago = (a) => a?.cobranca === 'pago' && (a?.valorCentavos || 0) > 0;
+export const textoCobranca = (a) => (ehPago(a) ? `${reais(a.valorCentavos)} por pessoa` : a?.cobranca === 'gratuito' ? 'Gratuito' : '');
+
+// Situação de pagamento de uma participante (só a profissional lê atendimentosPrivado).
+export const STATUS_PAGAMENTO = {
+  gratuito: { rotulo: 'Gratuito', cor: 'lilas' },
+  pendente: { rotulo: 'Aguardando pagamento', cor: 'dourado' },
+  pago: { rotulo: 'Pago', cor: 'salvia' },
+  pago_fora: { rotulo: 'Pago por fora', cor: 'salvia' },
+  isento: { rotulo: 'Isento', cor: 'lilas' },
+};
+export function statusPagamento(a, p) {
+  const st = p?.pagamento?.status;
+  if (st === 'pago' || st === 'pago_fora' || st === 'isento') return st;
+  return a?.cobranca === 'pago' ? 'pendente' : 'gratuito';
+}
+export function resumoRecebido(priv) {
+  const ativos = (priv?.participantes || []).filter(p => p.status !== 'removido');
+  const quitados = ativos.filter(p => ['pago', 'pago_fora'].includes(p.pagamento?.status));
+  return {
+    totalCentavos: quitados.reduce((t, p) => t + (Number(p.pagamento?.valorCentavos) || 0), 0),
+    pagos: quitados.length,
+    isentos: ativos.filter(p => p.pagamento?.status === 'isento').length,
+    pessoas: ativos.length,
+  };
+}
+
+// Abre a página de pagamento (Stripe) do atendimento pago. Devolve
+// { url } | { jaPago } | { gratuito }.
+// iOS: sessões ao vivo de pessoa para pessoa (terapia, constelação) podem ser
+// pagas fora do app (App Store Review Guideline 3.1.3(d), "Person-to-Person
+// Services"). Por isso este pagamento NÃO depende de `vendasNoApp` e o botão
+// aparece também no iPhone.
+export async function pagarAtendimento(atendimentoId) {
+  const r = await chamar('criarCheckoutAtendimento', { atendimentoId });
+  if (r?.url) await abrirPagamento(r.url);
+  return r || {};
+}
+
+// Situação de pagamento da própria usuária (statusPagamentoAtendimento só
+// devolve a de quem pergunta). `recarregar` depois de voltar do pagamento.
+export function useMeusPagamentos(lista) {
+  const ids = (lista || []).filter(ehPago).map(a => a.id).sort().join(',');
+  const [pagamentos, setPagamentos] = useState({});
+  const [versao, setVersao] = useState(0);
+  useEffect(() => {
+    if (!ids) { setPagamentos({}); return; }
+    let vivo = true;
+    chamar('statusPagamentoAtendimento', { atendimentoIds: ids.split(',') })
+      .then(r => { if (vivo) setPagamentos(r?.pagamentos || {}); }).catch(() => {});
+    return () => { vivo = false; };
+  }, [ids, versao]);
+  return { pagamentos, recarregar: () => setVersao(v => v + 1) };
+}
 
 export function salaAberta(a, agora = Date.now(), anfitria = false) {
   if (!a || a.status !== 'agendado') return false;
@@ -62,9 +131,10 @@ export function useMeusAtendimentos(uid) {
 
 export function textoWhatsApp(p, a, link) {
   const primeiro = String(p.nome || '').split(' ')[0];
-  return `Olá, ${primeiro}! Este é o link do seu atendimento online com ${a.profissionalNome || 'a sua psicóloga'}, `
+  const pagamento = ehPago(a) ? ` O valor é ${reais(a.valorCentavos)}: pelo link você também confirma sua presença com o pagamento.` : '';
+  return `Olá, ${primeiro}! Este é o link da sua sessão online de ${descricaoAtendimento(a)} com ${a.profissionalNome || 'a sua psicóloga'}, `
     + `${dataHora(ms(a.inicio))}:\n${link}\n\nPelo link você cria seu acesso ao Atravessia (é rápido), testa a câmera e o microfone `
-    + 'e entra na sala no horário. O link é pessoal: por favor, não compartilhe. 💜';
+    + `e entra na sala no horário.${pagamento} O link é pessoal: por favor, não compartilhe. 💜`;
 }
 
 export async function compartilharLink(texto) {

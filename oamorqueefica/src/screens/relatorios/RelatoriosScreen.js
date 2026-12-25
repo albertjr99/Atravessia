@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { httpsCallable } from 'firebase/functions';
 import { doc, updateDoc, increment, onSnapshot } from 'firebase/firestore';
 import { abrirPagamento, mensagemErroPagamento, aquecerPagamento } from '../../utils/pagamento';
+import { vendasNoApp } from '../../utils/lojaApple';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { colors, fonts, spacing, radius, criarEstilos } from '../../theme';
@@ -464,8 +465,12 @@ export default function RelatoriosScreen({ navigation, route }) {
   // Como em Planos: "acorda" a Cloud Function (e pré-carrega o navegador no
   // Android) ao abrir a aba Período, para o pagamento abrir rápido.
   useEffect(() => {
-    if (tab === 'personalizado') aquecerPagamento('criarCheckoutPeriodoUnlocked');
+    if (tab === 'personalizado' && vendasNoApp) aquecerPagamento('criarCheckoutPeriodoUnlocked');
   }, [tab]);
+  // No iPhone o relatório por período (compra avulsa) só aparece para quem já
+  // tem crédito comprado fora do app (regra 3.1.1 da App Store).
+  const mostrarPeriodo = vendasNoApp || perfil?.periodoCreditos > 0;
+  useEffect(() => { if (!mostrarPeriodo && tab === 'personalizado') setTab('mensal'); }, [mostrarPeriodo, tab]);
   const precoPeriodoTxt = (precoPeriodo / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const [rangeInicio, setRangeInicio] = useState('');
   const [rangeFim, setRangeFim] = useState('');
@@ -658,7 +663,7 @@ export default function RelatoriosScreen({ navigation, route }) {
     try {
       const html = montarHtml();
       // A4 em pontos (o padrão do expo-print é Carta).
-      const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842 });
+      const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842, margins: { left: 0, top: 0, right: 0, bottom: 0 } });
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
         await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: '.pdf', dialogTitle: 'Exportar relatório' });
@@ -710,10 +715,12 @@ export default function RelatoriosScreen({ navigation, route }) {
           <Text style={[s.tabTxt, tab === 'anual' && s.tabTxtSel]}>Anual</Text>
           {!temAcesso(1) && <Ionicons name="lock-closed" size={11} color={colors.texto2} />}
         </TouchableOpacity>
+        {mostrarPeriodo && (
         <TouchableOpacity style={[s.tab, tab === 'personalizado' && s.tabSel]} onPress={() => setTab('personalizado')} accessibilityState={{ selected: tab === 'personalizado' }}>
           <Ionicons name={tab === 'personalizado' ? 'options' : 'options-outline'} size={14} color={tab === 'personalizado' ? colors.lilasTexto : colors.texto2} />
           <Text style={[s.tabTxt, tab === 'personalizado' && s.tabTxtSel]}>Período</Text>
         </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView

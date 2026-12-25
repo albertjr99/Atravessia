@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Baixe o Atravessia</title>
+  <meta name="description" content="Atravessia: acolhimento para atravessar o luto. Baixe na App Store ou no Google Play." />
+  <link rel="icon" href="/apple-touch-icon.png" />
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+  <!-- Link único (QR code e compartilhamentos): no iPhone/iPad abre a App Store,
+       no Android abre o Google Play; no computador mostra as duas opções. -->
+  <script>
+    (function () {
+      var APP_STORE = 'https://apps.apple.com/br/app/id6848208971';
+      var PLAY = 'https://play.google.com/store/apps/details?id=com.atravessia';
+      var ua = navigator.userAgent || '';
+      var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      var android = /Android/i.test(ua);
+      if (location.search.indexOf('ficar=1') === -1) {
+        if (ios) location.replace(APP_STORE);
+        else if (android) location.replace(PLAY);
+      }
+    })();
+  </script>
+  <style>
+    :root { --fundo: #F6F2FC; --card: #FFFFFF; --titulo: #2E2350; --texto: #5E5577; --roxo: #45358A; --borda: #E6DEF7; }
+    @media (prefers-color-scheme: dark) {
+      :root { --fundo: #17131F; --card: #221C2E; --titulo: #F1ECFA; --texto: #C3B9D8; --roxo: #B9A8F0; --borda: #362C47; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px;
+      background: var(--fundo); color: var(--texto); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    main { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--borda); border-radius: 28px;
+      padding: 32px 24px; text-align: center; box-shadow: 0 12px 32px rgba(69, 53, 138, 0.10); }
+    img { width: 88px; height: 88px; border-radius: 22px; }
+    h1 { color: var(--titulo); font-size: 26px; margin: 16px 0 6px; }
+    p { margin: 0 0 24px; line-height: 1.5; }
+    a.loja { display: block; padding: 15px; border-radius: 999px; background: var(--roxo); color: #fff; text-decoration: none;
+      font-weight: 700; margin-top: 12px; }
+    @media (prefers-color-scheme: dark) { a.loja { color: #17131F; } }
+  </style>
+</head>
+<body>
+  <main>
+    <img src="/apple-touch-icon.png" alt="Ícone do Atravessia" />
+    <h1>Atravessia</h1>
+    <p>Acolhimento para atravessar o luto, no seu tempo.</p>
+    <a class="loja" href="https://apps.apple.com/br/app/id6848208971">Baixar na App Store (iPhone)</a>
+    <a class="loja" href="https://play.google.com/store/apps/details?id=com.atravessia">Baixar no Google Play (Android)</a>
+  </main>
+</body>
+</html>

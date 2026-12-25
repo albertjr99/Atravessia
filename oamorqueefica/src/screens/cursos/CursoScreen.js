@@ -13,6 +13,7 @@ import TextoComLinks from '../../components/TextoComLinks';
 import { useAuth } from '../../hooks/AuthContext';
 import { abrirLink } from '../../utils/abrirLink';
 import { aquecerPagamento, abrirPagamento, mensagemErroPagamento } from '../../utils/pagamento';
+import { vendasNoApp, AVISO_SEM_VENDA_IOS } from '../../utils/lojaApple';
 import {
   useCursoCompleto, useProfissional, TopoCursos, Capa, BotaoCurso, BarraProgresso, MiniaturaAula, NotaPrivacidadeCurso,
   aulasOrdenadas, capaCurso, progressoCurso, brl, URL_CURSOS_WEB, URL_TERMOS,
@@ -32,7 +33,7 @@ export default function CursoScreen({ navigation, route }) {
   const [comprando, setComprando] = useState(false);
   const [aguardando, setAguardando] = useState(false);
 
-  useEffect(() => { aquecerPagamento('criarCheckoutCurso'); }, []);
+  useEffect(() => { if (vendasNoApp) aquecerPagamento('criarCheckoutCurso'); }, []);
   useEffect(() => { if (acesso) setAguardando(false); }, [acesso]);
 
   const largo = width >= 820;
@@ -43,6 +44,7 @@ export default function CursoScreen({ navigation, route }) {
 
   const abrirAula = (aula) => {
     if (temAcesso || aula.gratis) { navigation.navigate('Aula', { cursoId, aulaId: aula.id }); return; }
+    if (!vendasNoApp) { Alert.alert('Aula do curso completo', 'Esta aula faz parte do curso completo.'); return; }
     Alert.alert('Aula do curso completo', `Esta aula é liberada com a compra do curso (${brl(curso.preco)}).`, [
       { text: 'Agora não', style: 'cancel' },
       { text: 'Comprar curso', onPress: comprar },
@@ -196,6 +198,8 @@ export default function CursoScreen({ navigation, route }) {
             <Ionicons name="play" size={18} color="white" />
             <Text style={s.btnTxt}>{prog > 0 ? 'Continuar de onde parei' : 'Começar o curso'}</Text>
           </BotaoCurso>
+        ) : !vendasNoApp ? (
+          <Text style={s.rodapeNota}>As aulas gratuitas estão liberadas. {AVISO_SEM_VENDA_IOS}</Text>
         ) : (
           <>
             {aguardando && (

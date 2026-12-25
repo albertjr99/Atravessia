@@ -20,6 +20,7 @@ import { pedirPermissao } from '../../utils/lembreteCheckin';
 import { normalizarPrefFrase } from '../../utils/fraseNotificacao';
 import { CartaoMeusAtendimentos, CartaoProximaSessao } from '../atendimentos/MeusAtendimentosScreen';
 import CamposLocalizacao, { validarLocalizacao } from '../../components/CamposLocalizacao';
+import ExcluirConta from './ExcluirConta';
 
 // Cor de cada plano (a mesma das outras telas).
 const COR_PLANO = {
@@ -313,6 +314,7 @@ export default function PerfilScreen({ navigation }) {
           <Ionicons name="log-out-outline" size={18} color={colors.roseTexto} />
           <Text style={s.sairTxt}>Sair da conta</Text>
         </TouchableOpacity>
+        <ExcluirConta onExcluida={sair} />
       </ScrollView>
     </SafeAreaView>
   );

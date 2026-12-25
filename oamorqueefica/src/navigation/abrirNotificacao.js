@@ -58,6 +58,7 @@ const NO_PAINEL = {
   Cursos: 'AdminCursos',
   Curso: 'AdminCursos',
   MeusAtendimentos: 'AdminAtendimentos',
+  JornadaDetalhe: 'AdminJornadas',
 };
 
 // Tipos/rotas que abrem o aviso de atualização em vez de uma tela.
@@ -76,6 +77,10 @@ export function resolverDestino(data) {
     params = { cursoId: String(data.cursoId) };
   } else if (rota === 'Curso') {
     rota = 'Cursos';
+  } else if (rota === 'JornadaDetalhe') {
+    // Material de jornada liberado: abre a jornada (sem id, vai para a lista).
+    if (!data.jornadaId) rota = 'Jornadas';
+    else params = { jornadaId: String(data.jornadaId) };
   } else if (rota === 'ConfirmarResgate') {
     if (!data.resgateId) rota = 'Notificacoes';
     else params = { resgateId: data.resgateId };

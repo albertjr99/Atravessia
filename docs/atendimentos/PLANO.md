@@ -142,14 +142,25 @@ Fase 2: **link mágico** (entrar só pelo e-mail, sem senha — Firebase "Email 
 ### Dados
 | Coleção | Conteúdo | Quem lê | Quem grava |
 |---|---|---|---|
-| `configuracoes/atendimentos` | `provedor` (`daily`/`jitsi`), `ativo`, `beneficioDias`, `salaDeEspera`, `crp`, `nomeProfissional` | usuárias logadas | administradoras |
-| `atendimentos/{id}` | `tipo`, `titulo`, `profissionalUid`, `profissionalNome`, `crp`, `inicio`, `fim`, `duracaoMin`, `status` (`agendado`/`cancelado`/`concluido`), `participantesUids`, `totalParticipantes`, `valorCentavos`, `pago`, `provedor`, marcas de lembrete | a profissional e as participantes | só servidor |
-| `atendimentosPrivado/{id}` | `participantes [{id, nome, email, convite, status, uid, aceitoEm, ultimaEntradaEm}]`, `anotacoes` | **só a profissional** | servidor; ela só altera `anotacoes` |
+| `configuracoes/atendimentos` | `provedor` (`daily`/`jitsi`), `ativo`, `beneficioDias`, `salaDeEspera`, `crp`, `nomeProfissional`, `modalidades [{id, nome}]` | usuárias logadas | administradoras |
+| `atendimentos/{id}` | `tipo`, `modalidade`, `modalidadeNome`, `cobranca` (`gratuito`/`pago`), `valorCentavos` (preço **por pessoa**), `titulo`, `profissionalUid`, `profissionalNome`, `crp`, `inicio`, `fim`, `duracaoMin`, `status` (`agendado`/`cancelado`/`concluido`), `participantesUids`, `totalParticipantes`, `provedor`, marcas de lembrete (`pago` só em atendimentos antigos) | a profissional e as participantes | só servidor |
+| `atendimentosPrivado/{id}` | `participantes [{id, nome, email, convite, status, uid, aceitoEm, ultimaEntradaEm, pagamento?, checkoutAberto?, pagamentosDuplicados?}]`, `anotacoes` | **só a profissional** | servidor; ela só altera `anotacoes` |
 | `atendimentosSala/{id}` | `provedor`, `roomName`, `salaUrl` | ninguém (servidor) | servidor |
 | `convitesAtendimento/{token}` | convite por pessoa, uso único, expira 1 dia após o fim | ninguém (servidor) | servidor |
 | `consentimentosAtendimento` | registro do aceite do TCLE | administradoras | servidor |
 
 > Diferença em relação ao pedido original: `participantes` (com e-mails e links) ficou em `atendimentosPrivado`, e não em `atendimentos`, para que, num grupo, uma participante não consiga ler os dados das outras.
+
+### Modalidade e cobrança (dezembro/2026)
+- **Modalidade:** "Terapia" ou "Constelação familiar" (lista padrão), editável em Atendimentos › Configurações (`configuracoes/atendimentos.modalidades`). Combina com individual/grupo: "Terapia individual", "Constelação familiar em grupo". Aparece nas listas do painel, no app da pessoa, no convite, no texto do WhatsApp, nos lembretes e nos avisos. O atendimento guarda o nome (`modalidadeNome`): renomear ou remover da lista não muda o que já foi criado. Atendimentos antigos aparecem como "Terapia".
+- **Grupo de até 12 pessoas** (`ATEND_MAX_GRUPO`): cada uma com o próprio convite; a sala do Daily tem `max_participants` = pessoas + profissional + 2 de folga, ajustado quando entra alguém no grupo. O formulário mostra "Em grupo: até 12 pessoas" e a contagem "x de até 12".
+- **Gratuito ou pago:** a profissional escolhe ao criar/editar; no pago, informa o **valor por pessoa** (mínimo R$ 1,00).
+- **Fluxo do pagamento** (`functions/atendimentosPagamento.js`): a pessoa aceita o convite → vê o valor e **"Pagar e confirmar presença"** (página do convite, app em Meus atendimentos e na tela da sala) → `criarCheckoutAtendimento` abre o Stripe Checkout (`mode: 'payment'`, sem cupom, expira em 1 h; reaproveita a página aberta para não cobrar duas vezes) com `metadata { tipo: 'atendimento', atendimentoId, participanteId, uid }` → o `stripeWebhook` (`checkout.session.completed` / `async_payment_succeeded`) chama `processarPagamentoAtendimento`, que grava `pagamento: { status: 'pago', origem: 'stripe', valorCentavos, pagoEm, sessionId, paymentIntent }` na pessoa (idempotente) e avisa a profissional e a pessoa por push. Pagamento em duplicidade fica em `pagamentosDuplicados` com aviso para devolver.
+- **Entrada na sala:** `entrarNaSala` recusa quem ainda não pagou (`details.motivo: 'pagamento'`, mensagem com o valor); a profissional sempre entra. O lembrete de 1 h/10 min de quem não pagou pede para concluir o pagamento.
+- **Painel (app e web):** por pessoa, Gratuito / Aguardando pagamento / Pago / Pago por fora / Isento, com "Pago por fora", "Isentar" e "Desfazer" (`marcarPagamentoAtendimento`; pagamento da Stripe não se desfaz por ali) e o **total recebido** do atendimento.
+- **Sigilo:** a pessoa só consulta a própria situação (`statusPagamentoAtendimento`); ninguém do grupo vê pagamento nem e-mail de outra pessoa.
+- **iPhone:** sessões ao vivo de pessoa para pessoa podem ser pagas fora do app (App Store Review Guideline 3.1.3(d)); o botão aparece também no iOS e não depende de `vendasNoApp`.
+- **Fora do escopo:** reembolso (feito no painel da Stripe; a marcação no painel não muda sozinha) e repasse a outras profissionais.
 
 ### Cloud Functions (seção "ATENDIMENTOS" no fim de `functions/index.js`)
 - `statusAtendimentos` (admin) — provedor em uso e se está em modo de teste.
@@ -159,6 +170,7 @@ Fase 2: **link mágico** (entrar só pelo e-mail, sem senha — Firebase "Email 
 - `aceitarConviteAtendimento` (autenticada) — cria o perfil (se for conta nova), vincula o convite, registra o TCLE e concede a cortesia.
 - `entrarNaSala` (autenticada) — confere participação e horário (participante: 10 min antes; profissional: 30 min antes; até 30 min após o fim) e devolve o link do provedor (Daily: token por pessoa; anfitriã com token de dona). Renova a cortesia.
 - `lembretesAtendimento` (a cada 5 min) — push 1 h e 10 min antes para participantes e profissional.
+- `criarCheckoutAtendimento` (participante), `statusPagamentoAtendimento` (participante, só a própria situação) e `marcarPagamentoAtendimento` (profissional) — em `functions/atendimentosPagamento.js`.
 
 ### Telas
 - **Painel web** › Pessoas › **Atendimentos** (`admin-web/src/Atendimentos.jsx`) e **app** › painel › Atendimentos (`AdminAtendimentosScreen.js`): próximos e passados, novo atendimento (individual/grupo), links por pessoa (copiar, WhatsApp, novo link, remover), entrar na sala como anfitriã, editar, cancelar, concluir, **anotações privadas** com aviso de sigilo, configurações. Formulários em recolhíveis.
@@ -176,7 +188,7 @@ Fase 2: **link mágico** (entrar só pelo e-mail, sem senha — Firebase "Email 
 |---|---|---|
 | **1 · MVP (pronto, modo de teste)** | Tudo da seção 6, com Jitsi público. | Deploy (functions, regras, hosting) e um novo build do app. |
 | **2 · Produção** | Chave do Daily como *secret*; TCLE revisado; CRP e nome profissional preenchidos; política de privacidade; teste ponta a ponta em Android, iPhone (Safari e app) e computador. Opcional: `geo: 'sa-east-1'` nas salas do Daily. | Donas (seção 8). |
-| **3 · Completo** | Pagamento da sessão pelo Stripe (reaproveitando `getOrCreateCustomer`/`comErroPagamento`, marcando `pago`); sessões recorrentes; link mágico; convite e lembrete por e-mail; arquivo `.ics` para agenda; cortesia só do Acolher (`cortesia.plano`); anotações criptografadas no navegador; presença e relatório de sessões; vários profissionais. | Decisões de produto e preços. |
+| **3 · Completo** | ~~Pagamento da sessão pelo Stripe~~ (feito: por participante, ver "Modalidade e cobrança"); reembolso automático; sessões recorrentes; link mágico; convite e lembrete por e-mail; arquivo `.ics` para agenda; cortesia só do Acolher (`cortesia.plano`); anotações criptografadas no navegador; presença e relatório de sessões; vários profissionais. | Decisões de produto e preços. |
 
 ---
 

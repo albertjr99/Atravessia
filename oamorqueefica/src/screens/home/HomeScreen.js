@@ -414,7 +414,7 @@ export default function HomeScreen({ navigation }) {
                 </View>
                 <View>
                   <Text style={[s.vidaBtnTxt, { color: colors.joiaPessegoTexto }]}>Experimente a vida</Text>
-                  <Text style={s.vidaBtnSub}>Parcerias e benefícios exclusivos</Text>
+                  <Text style={s.vidaBtnSub}>Benefícios, parcerias e eventos</Text>
                 </View>
               </Profundo>
               <Profundo

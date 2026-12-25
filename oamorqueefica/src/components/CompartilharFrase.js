@@ -9,10 +9,14 @@ import { colors, criarEstilos } from '../theme';
 const logo = require('../../assets/images/travessia_logo.png');
 const lavanda = require('../../assets/images/lavanda_right.png');
 
-export const LINK_PLAY_STORE = 'https://play.google.com/store/apps/details?id=com.atravessia';
+// Link único para baixar o app: a página abre a App Store no iPhone e o
+// Google Play no Android (admin-web/public/baixar.html). Serve para o texto
+// e para o QR code do cartão.
+export const LINK_BAIXAR = 'https://o-amor-que-fica.web.app/baixar';
+export const LINK_PLAY_STORE = LINK_BAIXAR; // nome antigo, mantido por compatibilidade
 
-// Prévia da Frase do dia em forma de cartão timbrado (logo, aurora, QR code da
-// Google Play) e envio como imagem — o WhatsApp leva junto a mensagem com o link.
+// Prévia da Frase do dia em forma de cartão timbrado (logo, aurora, QR code
+// para baixar o app) e envio como imagem — o WhatsApp leva junto a mensagem com o link.
 export default function CompartilharFrase({ visivel, frase, onFechar }) {
   const cartaoRef = useRef(null);
   const [enviando, setEnviando] = useState(false);
@@ -20,7 +24,7 @@ export default function CompartilharFrase({ visivel, frase, onFechar }) {
 
   const mensagem = `"${frase.texto}"${frase.autor ? ` — ${frase.autor}` : ''}\n\n`
     + 'Recebi essa frase no app Atravessia e lembrei de você. Faça parte também desta Comunidade. '
-    + LINK_PLAY_STORE;
+    + LINK_BAIXAR;
 
   const compartilhar = async () => {
     setEnviando(true);
@@ -64,7 +68,7 @@ export default function CompartilharFrase({ visivel, frase, onFechar }) {
                   <Text style={s.rodapeTit}>Conheça o Atravessia</Text>
                 </View>
                 <View style={s.qr}>
-                  <QRCode value={LINK_PLAY_STORE} size={58} color="#2A2433" backgroundColor="#FFFFFF" />
+                  <QRCode value={LINK_BAIXAR} size={58} color="#2A2433" backgroundColor="#FFFFFF" />
                 </View>
               </View>
             </View>
