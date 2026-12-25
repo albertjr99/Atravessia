@@ -11,6 +11,7 @@ import { confirmar } from '../../utils/confirm';
 import AdminLayout from './AdminLayout';
 import AdminSubTabs from './AdminSubTabs';
 import Recolhivel from '../../components/Recolhivel';
+import AdminNotificacoesRecorrentes from './AdminNotificacoesRecorrentes';
 
 const TIPOS = [
   { id: 'incentivo', label: 'Incentivo' },
@@ -41,14 +42,15 @@ function agruparCopias(docs) {
   return [...grupos.values()];
 }
 
-// Comunicação automática: ao publicar um novo curso ou uma nova parceria, as
-// Cloud Functions criam um aviso "novidade" para todas as usuárias, com push.
-// Liga/desliga em configuracoes/comunicacaoAutomatica { cursos, parcerias }.
+// Comunicação automática: ao publicar um novo curso, uma nova parceria ou um
+// novo item do Continue a travessia, as Cloud Functions criam um aviso
+// "novidade" para todas as usuárias, com push. Liga/desliga em
+// configuracoes/comunicacaoAutomatica { cursos, parcerias, travessia }.
 function ComunicacaoAutomatica() {
-  const [cfg, setCfg] = useState({ cursos: true, parcerias: true });
+  const [cfg, setCfg] = useState({ cursos: true, parcerias: true, travessia: true });
   useEffect(() => onSnapshot(doc(db, 'configuracoes', 'comunicacaoAutomatica'), (s) => {
     const d = s.data() || {};
-    setCfg({ cursos: d.cursos !== false, parcerias: d.parcerias !== false });
+    setCfg({ cursos: d.cursos !== false, parcerias: d.parcerias !== false, travessia: d.travessia !== false });
   }, () => {}), []);
   const alternar = (k) => {
     const valor = !cfg[k];
@@ -59,15 +61,17 @@ function ComunicacaoAutomatica() {
   const itens = [
     { k: 'cursos', rotulo: 'Novo curso publicado', ex: 'Novo curso na Atravessia: {título} 💜' },
     { k: 'parcerias', rotulo: 'Nova parceria ativa', ex: 'Nova parceria no Experimente a vida: {título}' },
+    { k: 'travessia', rotulo: 'Novo item no Continue a travessia', ex: 'Novidade no Continue a travessia: {título} 💜' },
   ];
+  const estado = (v) => (v ? 'ligada' : 'desligada');
   return (
     <Recolhivel
       titulo="Comunicação automática"
-      subtitulo={`Cursos: ${cfg.cursos ? 'ligada' : 'desligada'} · Parcerias: ${cfg.parcerias ? 'ligada' : 'desligada'}`}
+      subtitulo={`Cursos: ${estado(cfg.cursos)} · Parcerias: ${estado(cfg.parcerias)} · Travessia: ${estado(cfg.travessia)}`}
       icone="flash-outline"
       estilo={{ marginBottom: spacing.md }}
     >
-      <Text style={styles.autoDica}>Quando um curso novo for publicado ou uma parceria nova ficar ativa, todas as usuárias recebem um aviso (com notificação no aparelho). Cada item é anunciado uma única vez.</Text>
+      <Text style={styles.autoDica}>Quando um curso novo for publicado, uma parceria nova ficar ativa ou um item novo entrar no Continue a travessia, todas as usuárias recebem um aviso (com notificação no aparelho). Cada item é anunciado uma única vez.</Text>
       {itens.map(({ k, rotulo, ex }) => (
         <View key={k} style={styles.autoLinha}>
           <View style={{ flex: 1 }}>
@@ -163,6 +167,8 @@ export default function AdminNotificacoesScreen({ navigation }) {
           />
           <BotaoAdmin title={enviando ? 'Publicando...' : 'Publicar notificação'} onPress={handlePublicar} icone="paper-plane-outline" style={{ marginTop: spacing.lg }} />
         </Recolhivel>
+
+        <AdminNotificacoesRecorrentes tipos={TIPOS} alvos={ALVOS} />
 
         <Text style={styles.sectionTitle}>Publicadas</Text>
         {lista.length === 0 && <Text style={styles.emptyText}>Nenhuma notificação publicada ainda.</Text>}

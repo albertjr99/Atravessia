@@ -4512,3 +4512,9 @@ exports.relatorioVitoriasAdmin = onCall({ memory: '512MiB', timeoutSeconds: 120 
       .map(p => ({ palavra: p.palavra, qtd: p.qtd })).sort((a, b) => b.qtd - a.qtd).slice(0, 40),
   };
 });
+
+// Notificações: "Continue a travessia" automática e envios recorrentes
+// programados no painel (ver functions/notificacoesRecorrentes.js).
+Object.assign(exports, require('./notificacoesRecorrentes')({
+  db, admin, TIMEZONE, comunicarNovidadeAutomatica, ehItemNovo, comunicacaoAutomaticaLigada,
+}));

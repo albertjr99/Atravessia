@@ -6,15 +6,17 @@ import {
 } from 'firebase/firestore';
 import { IconTrash } from './Icons';
 import Recolhivel from './Recolhivel';
+import NotificacoesRecorrentes from './NotificacoesRecorrentes';
 
-// Comunicação automática: ao publicar um novo curso ou uma nova parceria, as
-// Cloud Functions (seção ADMINISTRAÇÃO DE PARCERIAS) criam um aviso "novidade"
-// para todas as usuárias, com push. Aqui liga/desliga cada tipo.
+// Comunicação automática: ao publicar um novo curso, uma nova parceria ou um
+// novo item do Continue a travessia, as Cloud Functions (seção ADMINISTRAÇÃO
+// DE PARCERIAS e functions/notificacoesRecorrentes.js) criam um aviso
+// "novidade" para todas as usuárias, com push. Aqui liga/desliga cada tipo.
 function ComunicacaoAutomatica({ showToast }) {
-  const [cfg, setCfg] = useState({ cursos: true, parcerias: true });
+  const [cfg, setCfg] = useState({ cursos: true, parcerias: true, travessia: true });
   useEffect(() => onSnapshot(doc(db, 'configuracoes', 'comunicacaoAutomatica'), s => {
     const d = s.data() || {};
-    setCfg({ cursos: d.cursos !== false, parcerias: d.parcerias !== false });
+    setCfg({ cursos: d.cursos !== false, parcerias: d.parcerias !== false, travessia: d.travessia !== false });
   }, () => {}), []);
   const alternar = (k) => {
     const valor = !cfg[k];
@@ -26,12 +28,14 @@ function ComunicacaoAutomatica({ showToast }) {
   const itens = [
     { k: 'cursos', rotulo: 'Novo curso publicado', ex: 'Novo curso na Atravessia: {título} 💜' },
     { k: 'parcerias', rotulo: 'Nova parceria ativa', ex: 'Nova parceria no Experimente a vida: {título}' },
+    { k: 'travessia', rotulo: 'Novo item no Continue a travessia', ex: 'Novidade no Continue a travessia: {título} 💜' },
   ];
+  const estado = (v) => (v ? 'ligada' : 'desligada');
   return (
     <Recolhivel titulo="Comunicação automática"
-      subtitulo={`Cursos: ${cfg.cursos ? 'ligada' : 'desligada'} · Parcerias: ${cfg.parcerias ? 'ligada' : 'desligada'}`}
+      subtitulo={`Cursos: ${estado(cfg.cursos)} · Parcerias: ${estado(cfg.parcerias)} · Travessia: ${estado(cfg.travessia)}`}
       className="recolhivel-espaco">
-      <p className="field-hint" style={{ marginTop: 0 }}>Quando um curso novo for publicado ou uma parceria nova ficar ativa, todas as usuárias recebem um aviso (com notificação no aparelho). Cada item é anunciado uma única vez.</p>
+      <p className="field-hint" style={{ marginTop: 0 }}>Quando um curso novo for publicado, uma parceria nova ficar ativa ou um item novo entrar no Continue a travessia, todas as usuárias recebem um aviso (com notificação no aparelho). Cada item é anunciado uma única vez.</p>
       {itens.map(({ k, rotulo, ex }) => (
         <div key={k} className="toggle-row">
           <label className="toggle">
@@ -200,6 +204,8 @@ export default function Notificacoes({ showToast }) {
           </button>
         </div>
       </Recolhivel>
+
+      <NotificacoesRecorrentes showToast={showToast} alvos={ALVOS} />
 
       <div className="card">
         <h2 className="card-title"> Histórico</h2>

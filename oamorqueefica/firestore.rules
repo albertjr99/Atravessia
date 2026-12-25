@@ -221,6 +221,11 @@ service cloud.firestore {
       allow read: if isAdmin();
       allow write: if false;
     }
+    // Notificações recorrentes programadas no painel (app e web). A função
+    // enviarNotificacoesRecorrentes (Admin SDK) envia e recalcula proximoEnvio.
+    match /notificacoesRecorrentes/{docId} {
+      allow read, write: if isAdmin();
+    }
 
     // Rastreio do clique (prova de que a compra começou pelo app). Gravado só
     // pela Cloud Function registrarCliqueAfiliado; a usuária lê os seus.
