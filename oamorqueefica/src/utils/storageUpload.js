@@ -4,7 +4,8 @@ const BUCKET = 'o-amor-que-fica.firebasestorage.app';
 
 // Uploads a local URI (file://, content://) to Firebase Storage via REST API.
 // Avoids Firebase web SDK blob issues in React Native.
-export async function uploadToStorage(uri, storagePath, mimeType = 'image/jpeg') {
+// `onProgress` (opcional) recebe a porcentagem enviada (0 a 100).
+export async function uploadToStorage(uri, storagePath, mimeType = 'image/jpeg', onProgress) {
   const auth = getAuth();
   const token = await auth.currentUser.getIdToken();
   const encodedPath = encodeURIComponent(storagePath);
@@ -30,6 +31,11 @@ export async function uploadToStorage(uri, storagePath, mimeType = 'image/jpeg')
       }
     };
     xhr.onerror = () => reject(new Error('Erro de rede no upload'));
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && e.total > 0) onProgress(Math.round((e.loaded / e.total) * 100));
+      };
+    }
     xhr.open('POST', uploadUrl);
     xhr.setRequestHeader('Authorization', `Firebase ${token}`);
     xhr.setRequestHeader('Content-Type', mimeType);

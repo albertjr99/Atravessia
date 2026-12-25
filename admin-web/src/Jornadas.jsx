@@ -4,7 +4,7 @@ import {
   addDoc, collection, deleteDoc, doc, onSnapshot,
   serverTimestamp, updateDoc,
 } from 'firebase/firestore';
-import { IconAlert, IconClose, IconCompass, IconEdit, IconTrash } from './Icons';
+import { IconAlert, IconClose, IconCompass, IconDoc, IconEdit, IconTrash } from './Icons';
 import { ordenarPor } from './emocoes';
 import svg_heart from 'ionicons/dist/svg/heart-outline.svg?raw';
 import svg_leaf from 'ionicons/dist/svg/leaf-outline.svg?raw';
@@ -19,6 +19,7 @@ import svg_sparkles from 'ionicons/dist/svg/sparkles-outline.svg?raw';
 import svg_flower from 'ionicons/dist/svg/flower-outline.svg?raw';
 import svg_infinite from 'ionicons/dist/svg/infinite-outline.svg?raw';
 import AcoesItem from './AcoesItem';
+import MateriaisJornada from './MateriaisJornada';
 
 const SVG_ICONE = {
   'heart-outline': svg_heart,
@@ -87,6 +88,8 @@ export default function Jornadas({ showToast }) {
   const [erro, setErro] = useState('');
   const [form, setForm] = useState(null); // null = fechado; objeto = editando
   const [salvando, setSalvando] = useState(false);
+  // Jornada cujos materiais (PDF e áudio) estão sendo gerenciados.
+  const [materiaisDe, setMateriaisDe] = useState(null);
 
   // Sem orderBy('ordem'): ele esconderia jornadas sem o campo. Ordena no cliente.
   useEffect(() => {
@@ -151,12 +154,18 @@ export default function Jornadas({ showToast }) {
 
   if (loading) return <div className="loading-state"><div className="spinner" style={{ margin: '0 auto 10px' }} />Carregando...</div>;
 
+  const jornadaMateriais = materiaisDe && jornadas.find(j => j.id === materiaisDe);
+  if (jornadaMateriais) {
+    return <MateriaisJornada key={jornadaMateriais.id} jornada={jornadaMateriais} showToast={showToast}
+      onVoltar={() => { setMateriaisDe(null); window.scrollTo({ top: 0 }); }} />;
+  }
+
   return (
     <div className="screen-content">
       <div className="screen-header-row">
         <div>
           <h1 className="screen-title">Jornadas</h1>
-          <p className="screen-sub">Crie programas e trilhas de conteúdo, definindo plano de acesso e ordem de exibição.</p>
+          <p className="screen-sub">Crie programas e trilhas de conteúdo, definindo plano de acesso e ordem de exibição. Em cada jornada, clique em "Materiais" para incluir PDFs e áudios, gratuitos ou pagos.</p>
         </div>
         <button className="btn-primary" onClick={abrirNova}>+ Nova jornada</button>
       </div>
@@ -194,7 +203,11 @@ export default function Jornadas({ showToast }) {
                     <span className={`badge ${j.ativa ? 'badge-perceber' : 'badge-inactive'}`}>{j.ativa ? 'Ativa' : 'Inativa'}</span>
                     <span className="badge badge-inactive">Ordem: {j.ordem ?? 0}</span>
                   </div>
-                  <AcoesItem onEditar={() => setForm({ ...novo(), ...j })} onApagar={() => remover(j)} rotuloApagar="Apagar jornada" />
+                  <AcoesItem onEditar={() => setForm({ ...novo(), ...j })} onApagar={() => remover(j)} rotuloApagar="Apagar jornada">
+                    <button type="button" className="btn-secondary" onClick={() => { setMateriaisDe(j.id); window.scrollTo({ top: 0 }); }}>
+                      <IconDoc size={15} /> Materiais
+                    </button>
+                  </AcoesItem>
                 </div>
                 <div className="list-card-actions" style={{ alignItems: 'center' }}>
                   <label className="toggle" title={j.ativa ? 'Desativar' : 'Ativar'}>

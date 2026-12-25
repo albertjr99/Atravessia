@@ -37,9 +37,10 @@ service cloud.firestore {
         // experiências) é só da própria pessoa: o painel não lê por pessoa.
         allow read: if isSignedIn() && (request.auth.uid == userId || (isAdmin() &&
           !(subcollection in ['diario', 'memorias', 'cartas', 'datasSensiveis', 'redeApoio', 'experiencias', 'vitorias'])));
-        // "cursos" é o acesso aos cursos comprados: só o servidor libera
-        // (ver o bloco usuarios/{uid}/cursos abaixo).
-        allow write: if isSignedIn() && request.auth.uid == userId && subcollection != 'cursos';
+        // "cursos" é o acesso aos cursos comprados e "materiaisJornada" o dos
+        // materiais pagos das jornadas: só o servidor libera (webhook do Stripe).
+        allow write: if isSignedIn() && request.auth.uid == userId
+          && !(subcollection in ['cursos', 'materiaisJornada']);
       }
 
       // Cursos Atravessia: o acesso é criado pelo webhook do Stripe. A usuária
@@ -93,6 +94,22 @@ service cloud.firestore {
     match /jornadas/{docId} {
       allow read: if isSignedIn();
       allow write: if isAdmin();
+
+      // Materiais da jornada (PDF e áudio). Os dados (título, preço, tipo) são
+      // lidos por quem está logada; o link do arquivo só fica no documento dos
+      // gratuitos. Os pagos são entregues pela function urlMaterialJornada a
+      // quem comprou (usuarios/{uid}/materiaisJornada). Escrita só admin.
+      match /materiais/{materialId} {
+        allow read: if isSignedIn();
+        allow write: if isAdmin();
+      }
+    }
+
+    // Vendas dos materiais pagos das jornadas: criadas só pelo webhook do
+    // Stripe (valores congelados). Só admin lê (contagem de vendas no painel).
+    match /vendasMateriaisJornada/{vendaId} {
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     // Opções de pequenas vitórias — leitura para todas, escrita só admin
