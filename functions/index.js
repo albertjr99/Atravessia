@@ -4513,7 +4513,7 @@ exports.relatorioVitoriasAdmin = onCall({ memory: '512MiB', timeoutSeconds: 120 
   };
 });
 
-// ============================ EXCLUSÃO DE CONTA ==============================
+// ============================ EXCLUSÃO DE CONTA =======================
 // Exigência da App Store (regra 5.1.1) e do Google Play: quem cria conta no app
 // precisa conseguir apagá-la por dentro do próprio app. A pessoa confirma na
 // tela de Perfil e esta function:
@@ -4595,3 +4595,9 @@ exports.excluirConta = onCall(OPCOES_CHECKOUT, async (request) => {
   console.log('[excluirConta] conta excluída', uid);
   return { ok: true };
 });
+
+// Notificações: "Continue a travessia" automática e envios recorrentes
+// programados no painel (ver functions/notificacoesRecorrentes.js).
+Object.assign(exports, require('./notificacoesRecorrentes')({
+  db, admin, TIMEZONE, comunicarNovidadeAutomatica, ehItemNovo, comunicacaoAutomaticaLigada,
+}));
