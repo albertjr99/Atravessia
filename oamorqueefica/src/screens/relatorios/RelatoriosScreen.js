@@ -21,7 +21,7 @@ import { useAuth } from '../../hooks/AuthContext';
 import { LavandaBg } from '../../components';
 import { Profundo } from '../../components/Efeitos';
 import { functions, db } from '../../services/firebase';
-import { gerarRelatorioMensalHTML, gerarRelatorioAnualHTML, gerarRelatorioPersonalizadoHTML, resumoAreasTexto } from '../../utils/relatorioHtml';
+import { gerarRelatorioMensalHTML, gerarRelatorioAnualHTML, gerarRelatorioPersonalizadoHTML, resumoAreasTexto, ajustarRelatorioParaIOS } from '../../utils/relatorioHtml';
 import UsarCashback from '../cashback/UsarCashback';
 
 
@@ -661,7 +661,7 @@ export default function RelatoriosScreen({ navigation, route }) {
     }
     setExportando(true);
     try {
-      const html = montarHtml();
+      const html = Platform.OS === 'ios' ? ajustarRelatorioParaIOS(montarHtml()) : montarHtml();
       // A4 em pontos (o padrão do expo-print é Carta).
       const { uri } = await Print.printToFileAsync({ html, width: 595, height: 842, margins: { left: 0, top: 0, right: 0, bottom: 0 } });
       const canShare = await Sharing.isAvailableAsync();

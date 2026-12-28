@@ -309,6 +309,20 @@ function auroraSVG(classe, prefixo, manchas) {
   return `<svg class="${classe}" viewBox="0 0 794 1123" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${circs}</svg>`;
 }
 
+// iPhone: o motor de impressão do iOS aplica margens próprias e trata o fundo
+// "fixo" de outro jeito. Com a capa da altura exata da folha, qualquer sobra
+// passava para a folha seguinte e, somada à quebra de página da capa, gerava
+// uma página em branco. No iOS a capa tem altura natural (a quebra continua) e
+// a aurora não ocupa espaço no fluxo.
+export function ajustarRelatorioParaIOS(html) {
+  const css = `
+  .aurora { position: absolute !important; top: 0; left: 0; }
+  .capa, .capa.unica { height: auto !important; min-height: 0 !important; overflow: visible; }
+  .capa-esp { flex: none !important; height: 16mm; }
+  `;
+  return html.replace('</style>', `${css}</style>`);
+}
+
 const AVISO = 'Este aplicativo não substitui acompanhamento médico ou psicológico profissional.';
 
 function documento({ titulo, capa, corpo }) {
