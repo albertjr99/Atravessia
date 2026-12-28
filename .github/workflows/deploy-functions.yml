@@ -99,7 +99,7 @@ jobs:
         run: |
           SITE=""
           for candidato in atravessia atravessia-app; do
-            if npx firebase-tools hosting:sites:list --json --token "$FIREBASE_TOKEN" --non-interactive | grep -q "\"sites/$candidato\""; then
+            if npx firebase-tools hosting:sites:list --json --token "$FIREBASE_TOKEN" --non-interactive | grep -q "/sites/$candidato\""; then
               SITE="$candidato"; break
             fi
             if npx firebase-tools hosting:sites:create "$candidato" --token "$FIREBASE_TOKEN" --non-interactive; then
